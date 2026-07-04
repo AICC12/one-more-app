@@ -1,0 +1,2357 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ORION · Medical Logistics Control</title>
+<!--
+  ORION Medical Logistics — 관제/모니터링 웹앱
+  ------------------------------------------------------------------
+  · 순수 HTML / CSS / JavaScript 단일 파일 (의존성 없음)
+  · 실제 API/백엔드 없음 — 모든 데이터는 아래 JS의 더미(state)로 구동
+  · GitHub Pages에 그대로 배포 가능 (index.html 하나만 있으면 됨)
+  ------------------------------------------------------------------
+-->
+<style>
+  /* =========================================================
+     0. 디자인 토큰 (컬러 · 타이포 · 간격)
+     화이트 / 라이트 그레이 / 블랙 + 레드 포인트
+     ========================================================= */
+  :root {
+    --bg:        #f4f5f7;   /* 라이트 그레이 배경 */
+    --surface:   #ffffff;   /* 카드 화이트 */
+    --ink:       #0d0f12;   /* 블랙 텍스트 */
+    --ink-soft:  #5c6470;   /* 보조 텍스트 */
+    --line:      #e4e7ec;   /* 얇은 라인 */
+    --line-2:    #eef0f3;
+    --accent:    #e5231b;   /* 레드 포인트 */
+    --accent-soft:#fdecec;
+    --ok:        #12925a;   /* 정상 상태 그린 */
+    --ok-soft:   #e7f4ee;
+    --warn:      #e5231b;   /* 경고 = 레드 계열 통일 */
+    --radius:    16px;
+    --shadow:    0 1px 2px rgba(13,15,18,.04), 0 8px 24px rgba(13,15,18,.05);
+    /* 앱 전체를 한 글씨체로 통일 — 크기만 다르게 (mono도 sans로) */
+    --mono: -apple-system, BlinkMacSystemFont, "Segoe UI", "Pretendard",
+            "Apple SD Gothic Neo", "Noto Sans KR", Roboto, sans-serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Pretendard",
+            "Apple SD Gothic Neo", "Noto Sans KR", Roboto, sans-serif;
+  }
+
+  /* 위험 상태일 때 body에 붙는 클래스 — 포인트 컬러 강조 */
+  body.alert { --accent-soft: #fbe3e3; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.4;
+  }
+
+  /* =========================================================
+     1. 레이아웃 — 사이드바 + 메인
+     ========================================================= */
+  .app {
+    display: grid;
+    grid-template-columns: 248px 1fr;
+    min-height: 100vh;
+  }
+
+  /* ---- 사이드바 ---- */
+  .side {
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+    padding: 28px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  /* ORION 윙 엠블럼 로고 */
+  .brand .emblem { width: 72px; height: auto; flex: 0 0 72px; display: block; }
+  .brand .name { font-size: 18px; font-weight: 800; letter-spacing: 1.5px; }
+  .brand .sub  { font-size: 10px; color: var(--ink-soft); letter-spacing: 2px; }
+
+  .nav { display: flex; flex-direction: column; gap: 4px; }
+  .nav button {
+    all: unset;
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px; border-radius: 10px;
+    font-size: 14px; color: var(--ink-soft); cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .nav button .ico { display: inline-flex; align-items: center; justify-content: center;
+                     width: 20px; height: 20px; flex: 0 0 20px; opacity: .85; }
+  .nav button .ico svg { width: 19px; height: 19px; fill: none; stroke: currentColor;
+                         stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .nav button:hover { background: var(--line-2); color: var(--ink); }
+  .nav button.active { background: var(--ink); color: #fff; }
+  .nav button.active .ico { opacity: 1; }
+  /* 알림 개수 배지 */
+  .nav-badge {
+    margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px;
+    border-radius: 100px; background: var(--accent); color: #fff;
+    font-size: 11px; font-weight: 700; display: none;
+    align-items: center; justify-content: center;
+  }
+  .nav-badge.show { display: inline-flex; }
+  .nav button.active .nav-badge { background: #fff; color: var(--accent); }
+
+  .side-foot { margin-top: auto; font-size: 11px; color: var(--ink-soft); line-height: 1.7; }
+  .side-foot .dot { display:inline-block; width:8px; height:8px; border-radius:50%;
+                    background:var(--ok); margin-right:6px; vertical-align: middle; }
+  body.alert .side-foot .dot { background: var(--accent); }
+
+  /* ---- 메인 ---- */
+  .main { padding: 32px 40px 56px; max-width: 1240px; }
+
+  .topbar {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 16px; margin-bottom: 28px; flex-wrap: wrap;
+  }
+  .topbar h1 { font-size: 30px; font-weight: 800; letter-spacing: -.5px; }
+  .topbar .crumb { font-size: 12px; color: var(--ink-soft); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 6px; }
+
+  /* 시뮬레이션 컨트롤 버튼 */
+  .sim-controls { display: flex; gap: 10px; }
+  .btn {
+    all: unset; cursor: pointer; font-size: 13px; font-weight: 600;
+    padding: 11px 18px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--surface); color: var(--ink); transition: all .15s;
+    white-space: nowrap; box-sizing: border-box; max-width: 100%;
+  }
+  /* 전체폭 버튼은 긴 라벨도 줄바꿈 허용 (카드 밖으로 안 튀어나오게) */
+  .ho-scan, .ho-cancel, .login-btn, .tm-start, .tm-back { white-space: normal; }
+  .btn:hover { border-color: var(--ink); }
+  .btn.danger { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger:hover { filter: brightness(.92); }
+  .btn.ghost { color: var(--ink-soft); }
+
+  /* =========================================================
+     2. 카드 / 그리드 공통
+     ========================================================= */
+  .grid { display: grid; gap: 18px; }
+  .cols-4 { grid-template-columns: repeat(4, 1fr); }
+  .cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .cols-2 { grid-template-columns: repeat(2, 1fr); }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 22px;
+    box-shadow: var(--shadow);
+  }
+  .card h3 { font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase;
+             color: var(--ink-soft); font-weight: 700; margin-bottom: 14px; }
+
+  /* 지표(metric) 카드 */
+  .metric .label { font-size: 12px; letter-spacing: 1px; text-transform: uppercase;
+                   color: var(--ink-soft); font-weight: 600; }
+  .metric .label svg { width: 14px; height: 14px; fill: none; stroke: currentColor;
+                       stroke-width: 2; vertical-align: -2px; margin-right: 5px;
+                       stroke-linecap: round; stroke-linejoin: round; }
+  .metric .value { font-size: 40px; font-weight: 800; letter-spacing: -1px;
+                   font-family: var(--mono); margin-top: 8px; }
+  .metric .value .unit { font-size: 16px; font-weight: 600; color: var(--ink-soft); margin-left: 4px; }
+  .metric .note { font-size: 12px; color: var(--ink-soft); margin-top: 6px; }
+
+  /* 상태 배지 */
+  .badge { display: inline-flex; align-items: center; gap: 6px;
+           font-size: 11px; font-weight: 700; letter-spacing: .5px;
+           padding: 5px 10px; border-radius: 100px; }
+  .badge .d { width: 7px; height: 7px; border-radius: 50%; }
+  .badge.ok   { background: var(--ok-soft); color: var(--ok); }
+  .badge.ok .d   { background: var(--ok); }
+  .badge.alert{ background: var(--accent-soft); color: var(--accent); }
+  .badge.alert .d{ background: var(--accent); }
+
+  /* 값이 위험할 때 숫자 강조 */
+  .value.is-alert { color: var(--accent); }
+
+  /* =========================================================
+     3. 실시간 그래프 (순수 SVG, 라이브러리 없음)
+     ========================================================= */
+  .chart-wrap { position: relative; }
+  .chart-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;}
+  .chart-head .cur { font-family: var(--mono); font-weight: 800; font-size: 22px; }
+  svg.spark { width: 100%; height: 120px; display: block; }
+  .grid-line { stroke: var(--line-2); stroke-width: 1; }
+
+  /* =========================================================
+     4. Mission 타임라인
+     ========================================================= */
+  .timeline { display: flex; flex-direction: column; gap: 0; }
+  .step {
+    display: flex; gap: 16px; cursor: pointer; padding: 4px 0;
+    align-items: stretch;
+  }
+  .step .rail { display: flex; flex-direction: column; align-items: center; }
+  .step .knob {
+    width: 26px; height: 26px; border-radius: 50%; flex: 0 0 26px;
+    border: 2px solid var(--line); background: var(--surface);
+    display: grid; place-items: center; font-size: 12px; font-weight: 700;
+    color: var(--ink-soft); transition: all .2s; margin-top: 12px;
+  }
+  .step .bar { width: 2px; flex: 1; background: var(--line); margin: 2px 0; }
+  .step:last-child .bar { display: none; }
+  .step .body {
+    flex: 1; padding: 12px 16px; border-radius: 12px;
+    border: 1px solid transparent; transition: all .2s; margin-bottom: 8px;
+  }
+  .step:hover .body { background: var(--line-2); }
+  .step .body .t { font-weight: 700; font-size: 15px; }
+  .step .body .d { font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; }
+
+  /* 완료된 단계 */
+  .step.done .knob { background: var(--ink); border-color: var(--ink); color: #fff; }
+  /* 현재 진행 단계 */
+  .step.current .knob { background: var(--accent); border-color: var(--accent); color: #fff;
+                        box-shadow: 0 0 0 5px var(--accent-soft); }
+  .step.current .body { border-color: var(--accent); background: var(--accent-soft); }
+
+  /* 미션 로그 */
+  .log { font-family: var(--mono); font-size: 12.5px; max-height: 260px; overflow: auto; }
+  .log .row { display: flex; gap: 12px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+  .log .row:last-child { border-bottom: none; }
+  .log .ts { color: var(--ink-soft); flex: 0 0 66px; }
+  .log .msg { flex: 1; }
+  .log .msg.alert { color: var(--accent); font-weight: 600; }
+
+  /* =========================================================
+     5. Bio-Capsule 화면
+     ========================================================= */
+  .integrity-ring { display: flex; align-items: center; gap: 24px; }
+  .ring { position: relative; width: 150px; height: 150px; flex: 0 0 150px; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring .num { position: absolute; inset: 0; display: grid; place-items: center;
+               font-family: var(--mono); font-weight: 800; font-size: 30px; }
+  .sensor-list { display: flex; flex-direction: column; gap: 12px; }
+  .sensor {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px;
+  }
+  .sensor .info .n { font-weight: 700; font-size: 14px; }
+  .sensor .info .v { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+
+  /* ---- 캡슐 내부 장기 뷰어 ---- */
+  .capsule-viewer { display: flex; gap: 26px; align-items: center; flex-wrap: wrap; }
+  .capsule-glass {
+    position: relative; width: 200px; height: 150px; flex: 0 0 200px;
+    border: 2px solid var(--line); border-radius: 80px;
+    background:
+      linear-gradient(135deg, rgba(255,255,255,.6), rgba(238,240,243,.9));
+    display: grid; place-items: center; overflow: hidden;
+    box-shadow: inset 0 0 24px rgba(13,15,18,.05);
+  }
+  /* 유리 반사 하이라이트 */
+  .capsule-glass::before {
+    content: ""; position: absolute; top: 14px; left: 22px;
+    width: 46px; height: 20px; border-radius: 50%;
+    background: rgba(255,255,255,.7); transform: rotate(-18deg);
+  }
+  /* 장기 위로 은은한 냉각 스캔 라인 */
+  /* (구) 유리 전체 스캔 밴드는 캡슐 내부 스캔빔과 중복되어 제거 — 렌더러 부담 완화 */
+
+  .capsule-glass svg.organ-canvas { position: relative; z-index: 1; width: 134px; height: 134px; }
+  /* 심장 박동 — 투명도 펄스(변형 없음, 모든 렌더러 호환) */
+  .organ-body.beat { animation: beat 1.15s ease-in-out infinite; }
+  @keyframes beat { 0%,100% { opacity: 1; } 45% { opacity: .8; } }
+  /* 장기 내부 스캔 글로우 — 위치 이동 없이 밝기만 맥동 (SF 느낌 유지) */
+  .scan-beam { animation: beam 2.4s ease-in-out infinite; }
+  @keyframes beam { 0%,100% { opacity: .12; } 50% { opacity: .6; } }
+  /* 조준 레티클은 정적으로(회전 제거) — 렌더러 부담/호환 문제 방지 */
+  /* 위험 상황 시 장기 강조 */
+  body.alert .organ-body { opacity: .92; }
+  body.alert .reticle { opacity: .8; }
+
+  .capsule-meta .row2 { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+  .capsule-meta .big  { font-size: 22px; font-weight: 800; }
+  .capsule-meta .line { font-size: 13px; color: var(--ink-soft); margin-top: 6px; font-family: var(--mono); }
+
+  /* 장기 선택 탭 */
+  .organ-tabs { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .organ-tabs button {
+    all: unset; cursor: pointer; font-size: 12.5px; font-weight: 600;
+    padding: 8px 14px; border-radius: 100px; border: 1px solid var(--line);
+    color: var(--ink-soft); transition: all .15s;
+  }
+  .organ-tabs button:hover { border-color: var(--ink); color: var(--ink); }
+  .organ-tabs button.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+  /* =========================================================
+     5b. Map · 위치 화면
+     ========================================================= */
+  .map-frame {
+    position: relative; width: 100%; border-radius: 14px; overflow: hidden;
+    border: 1px solid var(--line);
+    background: #eef0ec; /* 지도 종이 톤 (도로 색으로도 사용) */
+  }
+  .map-frame svg { display: block; width: 100%; height: auto; }
+
+  /* 도시 블록 (건물 구획) — 도로는 블록 사이 여백으로 표현 */
+  .map-block   { fill: #e2e0d7; }
+  .map-block.b2{ fill: #dcdace; }
+  .map-block.b3{ fill: #e7e5dc; }
+  /* 물 (강/호수) */
+  .map-water   { fill: #b9d7e8; }
+  .map-water-edge { fill: none; stroke: #a5cadf; stroke-width: 2; }
+  /* 공원/녹지 */
+  .map-park    { fill: #cfe3c3; }
+  /* 주요 도로 (아스팔트 위계) */
+  .road-casing { fill: none; stroke: #d8d5cb; stroke-linecap: round; stroke-linejoin: round; }
+  .road-main   { fill: none; stroke: #ffffff; stroke-linecap: round; stroke-linejoin: round; }
+  .road-artery-casing { fill: none; stroke: #eccf8f; stroke-linecap: round; }
+  .road-artery { fill: none; stroke: #ffe6a8; stroke-linecap: round; }
+  /* 지도 라벨 */
+  .map-text { font: 600 9px var(--sans); fill: #8a8f98; letter-spacing: .3px; }
+
+  /* 드론 비행 경로 (지도 위 오버레이) */
+  .route-casing { stroke: #ffffff; stroke-width: 7; fill: none; stroke-linecap: round; opacity: .9; }
+  .route-base { stroke: #b9424a; stroke-width: 3; fill: none; stroke-dasharray: 1 7; stroke-linecap: round; opacity:.7;}
+  .route-done { stroke: var(--accent); stroke-width: 3.5; fill: none; stroke-linecap: round; }
+
+  /* 병원 핀 마커 */
+  .hub-pin   { fill: var(--ink); }
+  .hub-pin.dest { fill: var(--accent); }
+  .hub-plate { fill: #fff; stroke: var(--line); stroke-width: 1; }
+  .hub-label { font: 700 10px var(--sans); fill: var(--ink); }
+  .hub-sub   { font: 600 8px var(--mono); fill: var(--ink-soft); }
+
+  /* 드론 마커 */
+  .drone-dot { fill: var(--accent); stroke: #fff; stroke-width: 2; }
+  .drone-ring { fill: none; stroke: var(--accent); stroke-width: 2; opacity: .5;
+                animation: ping 1.6s ease-out infinite; }
+  @keyframes ping { 0% { r: 6; opacity:.6; } 100% { r: 22; opacity: 0; } }
+  body.alert .route-done, body.alert .drone-dot { stroke: var(--accent); }
+
+  /* 운송별 드론 마커 (지도) */
+  .drone { cursor: pointer; }
+  .drone .drone-dot { fill: #9aa2ad; stroke: #fff; stroke-width: 2; }   /* 미선택: 회색 */
+  .drone.sel .drone-dot { fill: var(--accent); }                        /* 선택: 레드 */
+  .drone .drone-ring { display: none; }
+  .drone.sel .drone-ring { display: block; }                            /* 선택된 드론만 핑 */
+  .drone-tag { fill: #fff; stroke: var(--line); stroke-width: 1; }
+  .drone.sel .drone-tag { stroke: var(--accent); }
+  .drone-tag-t { font: 700 9px var(--sans); fill: var(--ink); }
+  .drone.sel .drone-tag-t { fill: var(--accent); }
+
+  /* 선택된 운송 카드 강조 */
+  .tx-card.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  /* 마이페이지 — 프로필 히어로 */
+  .profile-hero { display: flex; align-items: center; gap: 20px; }
+  .ph-avatar {
+    position: relative; flex: 0 0 auto; width: 72px; height: 72px; border-radius: 50%;
+    background: var(--ink); color: #fff; display: flex; align-items: center; justify-content: center;
+    font-size: 30px; font-weight: 800;
+  }
+  .ph-avatar .su-check {
+    position: absolute; right: -2px; bottom: -2px; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--ok); color: #fff; font-size: 13px; display: flex; align-items: center; justify-content: center;
+    border: 3px solid var(--surface);
+  }
+  .ph-name { font-size: 22px; font-weight: 800; }
+  .ph-sub  { font-size: 13px; color: var(--ink-soft); margin-top: 3px; }
+  .ph-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+  /* 환경 설정 — 토글 스위치 */
+  .setting-list { display: flex; flex-direction: column; }
+  .setting-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 14px 0; border-bottom: 1px solid var(--line-2);
+  }
+  .setting-row:last-child { border-bottom: none; }
+  .s-t { font-size: 14px; font-weight: 600; }
+  .s-d { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+  .toggle {
+    flex: 0 0 auto; width: 44px; height: 26px; border-radius: 999px; border: none;
+    background: var(--line); position: relative; cursor: pointer; transition: background .2s;
+  }
+  .toggle .knob {
+    position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 2px rgba(13,15,18,.25); transition: left .2s;
+  }
+  .toggle.on { background: var(--accent); }
+  .toggle.on .knob { left: 21px; }
+
+  .loc-list { display: flex; flex-direction: column; gap: 0; }
+  .loc-row { display: flex; justify-content: space-between; align-items: baseline;
+             padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .loc-row:last-child { border-bottom: none; }
+  .loc-row .k { font-size: 12px; color: var(--ink-soft); letter-spacing: .5px; }
+  .loc-row .v { font-family: var(--mono); font-weight: 700; font-size: 14px; }
+
+  /* 진행률 바 */
+  .progress { height: 8px; border-radius: 100px; background: var(--line-2); overflow: hidden; margin-top: 6px; }
+  .progress > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .5s; }
+
+  /* =========================================================
+     5c. Alerts · 운송 알림 화면
+     ========================================================= */
+  .alert-feed { display: flex; flex-direction: column; gap: 10px; }
+  .alert-item {
+    display: flex; gap: 14px; align-items: flex-start;
+    padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--surface);
+  }
+  .alert-item .tag {
+    flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px;
+    background: var(--ink-soft);
+  }
+  .alert-item.info .tag { background: var(--ink-soft); }
+  .alert-item.ok   .tag { background: var(--ok); }
+  .alert-item.crit { background: var(--accent-soft); border-color: var(--accent); }
+  .alert-item.crit .tag { background: var(--accent); }
+  .alert-item .body { flex: 1; }
+  .alert-item .m { font-size: 14px; font-weight: 600; }
+  .alert-item.crit .m { color: var(--accent); }
+  .alert-item .meta { font-size: 11px; color: var(--ink-soft); font-family: var(--mono); margin-top: 3px; }
+  .empty { color: var(--ink-soft); font-size: 13px; padding: 20px 0; text-align: center; }
+
+  /* =========================================================
+     5d. 공통 필터 탭 (pill)
+     ========================================================= */
+  .pill-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+  .pill-tabs button {
+    all: unset; cursor: pointer; font-size: 13px; font-weight: 700;
+    padding: 10px 20px; border-radius: 100px; border: 1px solid var(--line);
+    color: var(--ink-soft); background: var(--surface); transition: all .15s;
+  }
+  .pill-tabs button:hover { border-color: var(--ink); color: var(--ink); }
+  .pill-tabs button.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+  /* 헤더 옆 카운트 뱃지 */
+  .count-pill { font-size: 15px; font-weight: 700; color: var(--accent); margin-left: 10px; }
+
+  /* =========================================================
+     5e. Transports · 운송 목록
+     ========================================================= */
+  .tx-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+  .tx-card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 22px; box-shadow: var(--shadow);
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .tx-top { display: flex; justify-content: space-between; align-items: center; }
+  .tx-cap { font-size: 11px; font-weight: 700; letter-spacing: 1.2px; color: var(--ink-soft); }
+  .tx-status { font-size: 11px; font-weight: 700; padding: 6px 12px; border-radius: 100px;
+               display: inline-flex; align-items: center; gap: 7px; }
+  .tx-status .d { width: 7px; height: 7px; border-radius: 50%; }
+  .tx-status.active { background: var(--accent-soft); color: var(--accent); }
+  .tx-status.active .d { background: var(--accent); animation: pulse 1.4s infinite; }
+  .tx-status.res { background: var(--line-2); color: var(--ink-soft); }
+  .tx-status.res .d { background: var(--ink-soft); }
+
+  .tx-organ { display: flex; align-items: center; gap: 14px; }
+  .tx-ic { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 13px;
+           background: var(--accent-soft); color: var(--accent);
+           display: grid; place-items: center; }
+  .tx-ic svg { width: 24px; height: 24px; fill: currentColor; }
+  .tx-name { font-size: 24px; font-weight: 800; letter-spacing: -.5px; }
+  .tx-id { font-size: 13px; color: var(--ink-soft); font-weight: 600; margin-left: 8px; }
+  .tx-route { font-size: 14px; color: var(--ink-soft); }
+  .tx-route strong { color: var(--ink); font-weight: 700; }
+  .tx-route .arrow { color: var(--accent); margin: 0 6px; font-weight: 700; }
+  .tx-bar { height: 5px; border-radius: 100px; background: var(--line-2); overflow: hidden; }
+  .tx-bar > i { display: block; height: 100%; background: var(--accent); border-radius: 100px; }
+  .tx-foot { display: flex; justify-content: space-between; align-items: center;
+             font-size: 13px; color: var(--ink-soft); }
+  .tx-foot .meta { display: flex; gap: 18px; align-items: center; }
+  .tx-foot .meta span { display: inline-flex; align-items: center; gap: 5px; }
+  .tx-foot .mon { color: var(--accent); font-weight: 700; cursor: pointer; }
+  .tx-foot .mon:hover { text-decoration: underline; }
+
+  /* ---- 운송 카드: 상태 레벨(경고/위험) · 카운트다운 (모바일 목업 반영) ---- */
+  .tx-card { position: relative; cursor: pointer; }
+  .tx-card.warning  { background:#7d1622; border-color:#7d1622; color:#fff;
+                      box-shadow:0 10px 26px rgba(125,22,34,.22); }
+  .tx-card.critical { background:#d21f24; border-color:#d21f24; color:#fff;
+                      box-shadow:0 10px 26px rgba(210,31,36,.26); }
+  .tx-card.warning:hover, .tx-card.critical:hover { filter:brightness(1.06); }
+  .tx-card.normal:hover, .tx-card.reserved:hover { border-color:var(--ink); }
+
+  /* 상단: 장기명 + 코드 */
+  .tx-cap { display:flex; align-items:center; gap:8px; font-size:16px; font-weight:800;
+            letter-spacing:0; color:var(--ink); text-transform:none; }
+  .tx-card.warning .tx-cap, .tx-card.critical .tx-cap { color:#fff; }
+  .tx-dot-ic { width:22px; height:22px; display:inline-grid; place-items:center; color:var(--accent); }
+  .tx-dot-ic svg { width:16px; height:16px; fill:currentColor; }
+  .tx-card.warning .tx-dot-ic, .tx-card.critical .tx-dot-ic { color:#fff; }
+  .tx-code { font-size:12px; font-weight:600; color:var(--ink-soft); margin-left:2px; }
+  .tx-card.warning .tx-code, .tx-card.critical .tx-code { color:rgba(255,255,255,.72); }
+
+  /* LIVE 배지 */
+  .tx-live { display:inline-flex; align-items:center; gap:7px; font-size:11px; font-weight:700;
+             padding:6px 12px; border-radius:100px; white-space:nowrap; }
+  .tx-live .d { width:7px; height:7px; border-radius:50%; }
+  .tx-live.warning, .tx-live.critical { background:rgba(255,255,255,.18); color:#fff; }
+  .tx-live.warning .d, .tx-live.critical .d { background:#fff; animation:pulse 1.2s infinite; }
+  .tx-live.normal { background:var(--accent-soft); color:var(--accent); }
+  .tx-live.normal .d { background:var(--accent); animation:pulse 1.4s infinite; }
+  .tx-live.reserved { background:var(--line-2); color:var(--ink-soft); }
+  .tx-live.reserved .d { background:var(--ink-soft); }
+
+  /* 대형 카운트다운 */
+  .tx-timerwrap { display:flex; align-items:baseline; gap:12px; margin:2px 0; }
+  .tx-timer { font-size:42px; font-weight:800; letter-spacing:-1.5px; line-height:1; }
+  .tx-timer.alt { font-size:26px; }
+  .tx-timerlabel { font-size:13px; font-weight:600; opacity:.75; }
+
+  /* 진행 바 (컬러 카드에선 흰색) */
+  .tx-card.warning .tx-bar, .tx-card.critical .tx-bar { background:rgba(255,255,255,.22); }
+  .tx-card.warning .tx-bar > i, .tx-card.critical .tx-bar > i { background:#fff; }
+
+  /* 하단 라우트/도착 */
+  .tx-foot { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:13px; }
+  .tx-route { color:var(--ink-soft); display:flex; align-items:center; gap:6px; }
+  .tx-route strong { color:var(--ink); font-weight:700; }
+  .tx-route .arrow { color:var(--accent); margin:0 2px; }
+  .tx-card.warning .tx-route, .tx-card.critical .tx-route { color:rgba(255,255,255,.85); }
+  .tx-card.warning .tx-route strong, .tx-card.critical .tx-route strong { color:#fff; }
+  .tx-card.warning .tx-route .arrow, .tx-card.critical .tx-route .arrow { color:#fff; }
+  .tx-arrive { color:var(--ink-soft); font-weight:600; white-space:nowrap; }
+  .tx-card.warning .tx-arrive, .tx-card.critical .tx-arrive { color:rgba(255,255,255,.85); }
+
+  /* =========================================================
+     5f. Organ Library · 장기 정보
+     ========================================================= */
+  .scan-banner {
+    display: flex; align-items: center; gap: 16px; background: var(--ink);
+    color: #fff; border-radius: 16px; padding: 18px 22px; margin-bottom: 22px;
+    cursor: pointer; transition: filter .15s;
+  }
+  .scan-banner:hover { filter: brightness(1.25); }
+  .scan-banner .sic { width: 48px; height: 48px; flex: 0 0 48px; border-radius: 13px;
+                      background: var(--accent); display: grid; place-items: center; }
+  .scan-banner .sic svg { width: 26px; height: 26px; fill: #fff; }
+  .scan-banner .st { flex: 1; }
+  .scan-banner .st b { font-size: 15px; font-weight: 700; }
+  .scan-banner .st p { font-size: 12.5px; opacity: .7; margin-top: 3px; }
+  .scan-banner .arr { color: var(--accent); font-size: 22px; font-weight: 700; }
+
+  .organ-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .organ-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+    padding: 22px; box-shadow: var(--shadow); transition: transform .15s, border-color .15s;
+  }
+  .organ-card:hover { transform: translateY(-3px); border-color: var(--ink); }
+  .organ-card.scanned { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .organ-ic { width: 54px; height: 54px; border-radius: 15px; background: var(--accent-soft);
+              color: var(--accent); display: grid; place-items: center; margin-bottom: 16px; }
+  .organ-ic svg { width: 30px; height: 30px; fill: currentColor; }
+  .organ-card .kr { font-size: 19px; font-weight: 800; }
+  .organ-card .en { font-size: 11px; font-weight: 700; letter-spacing: 1.2px;
+                    color: var(--ink-soft); margin-top: 3px; }
+  .organ-card .gt { font-size: 12.5px; color: var(--ink-soft); margin-top: 14px;
+                    display: flex; align-items: center; gap: 6px; }
+  .organ-card .gt b { color: var(--ink); }
+
+  /* =========================================================
+     5g. Tag Scan · 태그 인증 (Handoff)
+     ========================================================= */
+  .scan-window {
+    position: relative; height: 190px; border: 2px dashed var(--line);
+    border-radius: 16px; display: grid; place-items: center; overflow: hidden;
+    background: var(--bg); margin: 18px 0;
+  }
+  .scan-window .tagcard {
+    width: 158px; height: 96px; border-radius: 14px;
+    background: linear-gradient(135deg, #17191d, #363b42);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; color: #fff; box-shadow: var(--shadow); position: relative; z-index: 2;
+  }
+  .scan-window .tagcard .cross {
+    width: 26px; height: 26px; border-radius: 7px; border: 2px solid rgba(255,255,255,.25);
+    display: grid; place-items: center; position: relative;
+  }
+  .scan-window .tagcard .cross::before,
+  .scan-window .tagcard .cross::after { content: ""; position: absolute; background: var(--accent); border-radius: 2px; }
+  .scan-window .tagcard .cross::before { width: 13px; height: 3.5px; }
+  .scan-window .tagcard .cross::after  { width: 3.5px; height: 13px; }
+  .scan-window .tagcard .tt { font: 700 10px var(--mono); letter-spacing: 1.5px; opacity: .85; }
+  .scan-line {
+    position: absolute; left: 6%; right: 6%; height: 3px; z-index: 3;
+    background: var(--accent); box-shadow: 0 0 12px 2px var(--accent); display: none;
+  }
+  .scan-window.scanning .scan-line { display: block; animation: scanmove 1.1s ease-in-out infinite; }
+  .scan-window.scanning .tagcard { animation: pulse 1.1s infinite; }
+  @keyframes scanmove { 0% { top: 12%; } 50% { top: 84%; } 100% { top: 12%; } }
+  .scan-status { font-size: 13px; color: var(--ink-soft); font-family: var(--mono); min-height: 20px; text-align: center; }
+
+  /* =========================================================
+     6. Handoff 화면
+     ========================================================= */
+  .handoff-box { max-width: 520px; }
+
+  /* ---- 인계(RFID) 시트 — 모바일 목업 반영 ---- */
+  .ho-head { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:18px; }
+  .ho-organ { font-size:26px; font-weight:800; letter-spacing:-.5px; }
+  .ho-code { font-size:13px; color:var(--ink-soft); margin-top:5px; }
+  .ho-badge { display:inline-flex; align-items:center; gap:7px; font-size:12px; font-weight:700;
+              padding:7px 13px; border-radius:100px; background:var(--accent-soft); color:var(--accent); white-space:nowrap; }
+  .ho-badge .d { width:7px; height:7px; border-radius:50%; background:var(--accent); }
+  .ho-badge.done { background:var(--ok-soft); color:var(--ok); }
+  .ho-badge.done .d { background:var(--ok); }
+
+  .ho-fields { border-top:1px solid var(--line); }
+  .ho-row { display:flex; justify-content:space-between; align-items:center; gap:12px;
+            padding:15px 2px; border-bottom:1px solid var(--line); }
+  .ho-row .k { font-size:14px; color:var(--ink-soft); }
+  .ho-row .v { font-size:15px; font-weight:700; text-align:right; }
+  .ho-row .v .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+  .ho-row .v.pend { color:#e08a00; }   .ho-row .v.pend .dot { background:#e08a00; }
+  .ho-row .v.ok   { color:var(--ok); } .ho-row .v.ok .dot   { background:var(--ok); }
+  .ho-row .v.done { color:var(--ok); } .ho-row .v.done .dot { background:var(--ok); }
+
+  .ho-scan { width:100%; margin-top:22px; padding:18px; font-size:16px;
+             display:flex; align-items:center; justify-content:center; gap:10px; }
+  .ho-scan .rfid-ico { width:20px; height:20px; fill:none; stroke:#fff; stroke-width:2;
+                       stroke-linecap:round; stroke-linejoin:round; }
+  .ho-scan.scanning { opacity:.85; }
+  .ho-cancel { width:100%; margin-top:10px; text-align:center; color:var(--ink-soft); }
+  .code-field { display: flex; gap: 10px; margin: 18px 0 8px; }
+  .code-field input {
+    flex: 1; font-family: var(--mono); font-size: 20px; letter-spacing: 3px;
+    text-transform: uppercase; padding: 16px 18px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    outline: none; transition: border-color .15s;
+  }
+  .code-field input:focus { border-color: var(--ink); }
+  .handoff-result { margin-top: 16px; font-size: 14px; font-weight: 600; min-height: 22px; }
+  .handoff-result.ok   { color: var(--ok); }
+  .handoff-result.fail { color: var(--accent); }
+  .receipt {
+    margin-top: 20px; padding: 20px; border: 1px dashed var(--ok);
+    border-radius: 12px; background: var(--ok-soft); font-family: var(--mono);
+    font-size: 13px; line-height: 1.8; display: none;
+  }
+  .receipt.show { display: block; }
+
+  .hint { font-size: 12px; color: var(--ink-soft); margin-top: 6px; }
+
+  /* =========================================================
+     7. 위험 상황 배너
+     ========================================================= */
+  .alert-banner {
+    display: none; align-items: center; gap: 12px;
+    background: var(--accent); color: #fff; padding: 14px 20px;
+    border-radius: 12px; margin-bottom: 22px; font-weight: 600; font-size: 14px;
+    animation: pulse 1.4s infinite;
+  }
+  body.alert .alert-banner { display: flex; }
+  @keyframes pulse { 0%,100% { opacity: 1;} 50% { opacity: .8; } }
+
+  /* 우측 상단 알림 벨 */
+  .bell {
+    all: unset; position: fixed; top: 20px; right: 24px; z-index: 60;
+    width: 46px; height: 46px; border-radius: 50%;
+    background: var(--surface); border: 1px solid var(--line);
+    box-shadow: var(--shadow); display: grid; place-items: center;
+    cursor: pointer; transition: border-color .15s, transform .1s;
+  }
+  .bell:hover { border-color: var(--ink); }
+  .bell:active { transform: scale(.94); }
+  .bell svg { width: 22px; height: 22px; fill: var(--ink); }
+  /* 알림 개수 배지 (작게) */
+  .bell-badge {
+    position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px;
+    padding: 0 5px; border-radius: 100px; background: var(--accent); color: #fff;
+    font-size: 10px; font-weight: 700; display: none;
+    align-items: center; justify-content: center; border: 2px solid var(--surface);
+  }
+  .bell-badge.show { display: inline-flex; }
+  /* 새 알림 도착 시 살짝 흔들림 */
+  .bell.bell-ring { animation: bell-shake .5s ease; }
+  @keyframes bell-shake {
+    0%,100% { transform: rotate(0); }
+    25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); }
+  }
+
+  /* 대시보드 내 섹션 구분용 소제목 */
+  .section-head { display: flex; align-items: center; justify-content: space-between;
+                  margin: 34px 0 16px; }
+  .section-head .crumb { margin-bottom: 4px; }
+  .section-head h2 { font-size: 22px; font-weight: 800; letter-spacing: -.5px; }
+
+  /* =========================================================
+     미션 플로우 히어로 (행동 중심 가이드)
+     ========================================================= */
+  .flow { background: var(--ink); color: #fff; border-radius: 20px;
+          padding: 26px 28px; margin-bottom: 22px; }
+
+  /* 상단 스텝퍼 */
+  .flow-steps { display: flex; align-items: center; gap: 6px; margin-bottom: 24px; }
+  .fstep { display: flex; align-items: center; gap: 9px; }
+  .fdot { width: 26px; height: 26px; flex: 0 0 26px; border-radius: 50%;
+          display: grid; place-items: center; font-size: 12px; font-weight: 700;
+          background: rgba(255,255,255,.12); color: rgba(255,255,255,.55);
+          transition: all .25s; }
+  .flab { font-size: 12.5px; font-weight: 600; color: rgba(255,255,255,.45);
+          white-space: nowrap; transition: color .25s; }
+  .fline { flex: 1; height: 2px; background: rgba(255,255,255,.14); border-radius: 2px; }
+  .fstep.done .fdot { background: #fff; color: var(--ink); }
+  .fstep.done .flab { color: rgba(255,255,255,.7); }
+  .fstep.current .fdot { background: var(--accent); color: #fff;
+                         box-shadow: 0 0 0 5px rgba(229,35,27,.25); }
+  .fstep.current .flab { color: #fff; }
+
+  /* 액션(다음 할 일) 영역 */
+  .flow-main { display: flex; align-items: center; justify-content: space-between;
+               gap: 24px; flex-wrap: wrap; }
+  .flow-now .k { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase;
+                 color: var(--accent); font-weight: 700; }
+  .flow-now .t { font-size: 26px; font-weight: 800; letter-spacing: -.5px; margin-top: 6px; }
+  .flow-now .d { font-size: 13.5px; color: rgba(255,255,255,.6); margin-top: 6px; max-width: 460px; }
+  .flow-btn {
+    all: unset; cursor: pointer; background: var(--accent); color: #fff;
+    font-size: 15px; font-weight: 700; padding: 16px 26px; border-radius: 12px;
+    transition: transform .1s, filter .15s; text-align: center;
+    box-sizing: border-box; max-width: 100%; min-width: 0;
+  }
+  .flow-btn:hover { filter: brightness(1.08); }
+  .flow-btn:active { transform: scale(.97); }
+  .flow-btn.restart { background: #fff; color: var(--ink); }
+
+  /* 화면 전환 */
+  .view { display: none; animation: fade .25s ease; }
+  .view.active { display: block; }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px);} to { opacity:1; transform:none;} }
+
+  /* =========================================================
+     8. 반응형 (모바일 / 태블릿)
+     ========================================================= */
+  @media (max-width: 980px) {
+    .cols-4 { grid-template-columns: repeat(2, 1fr); }
+    .cols-3 { grid-template-columns: repeat(2, 1fr); }
+    .tx-grid { grid-template-columns: 1fr; }
+    .organ-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 760px) {
+    .app { grid-template-columns: 1fr; }
+    .side {
+      position: static; height: auto; flex-direction: row; flex-wrap: wrap;
+      align-items: center; gap: 16px; padding: 16px 18px;
+    }
+    .side .brand { flex: 1; }
+    .nav { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+    .nav button { padding: 9px 12px; font-size: 13px; }
+    .nav button .ico { display: none; }
+    .side-foot { display: none; }
+    .main { padding: 22px 18px 48px; }
+    .topbar h1 { font-size: 24px; }
+    .cols-4, .cols-3, .cols-2 { grid-template-columns: 1fr; }
+    .organ-grid { grid-template-columns: 1fr; }
+    .sim-controls { width: 100%; }
+    .sim-controls .btn { flex: 1; text-align: center; }
+    .integrity-ring { flex-direction: column; align-items: flex-start; }
+    .bell { top: 14px; right: 16px; width: 40px; height: 40px; }
+    /* 모바일: 스텝퍼는 번호 원만, 액션 버튼은 가로 꽉 채움 */
+    .flow { padding: 20px; }
+    .flow-steps { overflow-x: auto; }
+    .fstep .flab { display: none; }
+    .fstep.current .flab { display: inline; }
+    .flow-main { flex-direction: column; align-items: stretch; }
+    .flow-btn { width: 100%; }
+  }
+  /* ============ 스플래시 ============ */
+  .splash { position:fixed; inset:0; z-index:300; background:#fff; display:grid; place-items:center;
+            transition:opacity .5s ease, visibility .5s; }
+  .splash.hide { opacity:0; visibility:hidden; }
+  .splash-inner { text-align:center; animation:splashIn .6s ease; }
+  @keyframes splashIn { from{opacity:0; transform:translateY(10px);} to{opacity:1; transform:none;} }
+  .splash-logo { width:160px; height:auto; display:block; margin:0 auto 18px; }
+  .splash-name { font-size:36px; font-weight:800; letter-spacing:4px; }
+  .splash-sub { font-size:12px; letter-spacing:5px; color:var(--ink-soft); margin-top:6px; }
+
+  /* ============ 로그인 ============ */
+  .login { position:fixed; inset:0; z-index:250; background:#fff; display:grid; place-items:center; padding:24px;
+           transition:opacity .4s ease, visibility .4s; }
+  .login.hide { opacity:0; visibility:hidden; }
+  .login-card { width:100%; max-width:400px; }
+  .login-brand { display:flex; align-items:center; gap:10px; margin-bottom:34px; }
+  .login-brand img { width:42px; height:auto; }
+  .login-brand span { font-size:20px; font-weight:800; letter-spacing:2px; }
+  .login-title { font-size:28px; font-weight:800; }
+  .login-sub { font-size:14px; color:var(--ink-soft); margin:8px 0 26px; }
+  .login-field { display:flex; align-items:center; gap:10px; background:var(--bg); border:1px solid var(--line);
+                 border-radius:12px; padding:0 16px; margin-bottom:12px; transition:border-color .15s; }
+  .login-field:focus-within { border-color:var(--ink); }
+  .login-field .li { font-size:15px; opacity:.7; }
+  .login-field input { flex:1; border:none; background:transparent; outline:none; padding:16px 0;
+                       font-size:15px; font-family:var(--sans); color:var(--ink); }
+  .login-row { display:flex; justify-content:space-between; align-items:center; margin:6px 2px 26px; font-size:13px; }
+  .login-check { display:flex; align-items:center; gap:8px; color:var(--ink-soft); cursor:pointer; }
+  .login-check input { accent-color:var(--accent); width:16px; height:16px; }
+  .login-forgot { color:var(--accent); font-weight:700; cursor:pointer; }
+  .login-btn { width:100%; padding:18px; font-size:16px; text-align:center; box-sizing:border-box; }
+
+  /* ============ 인사 토스트 ============ */
+  .toast { position:fixed; top:22px; left:50%; transform:translate(-50%,-20px); z-index:400;
+           background:var(--ink); color:#fff; padding:13px 22px; border-radius:100px; font-size:14px; font-weight:600;
+           box-shadow:var(--shadow); opacity:0; visibility:hidden; transition:all .35s ease; }
+  .toast.show { opacity:1; visibility:visible; transform:translate(-50%,0); }
+
+  /* ============ 사이드바 사용자 ============ */
+  .side-user { display:none; align-items:center; gap:11px; padding:12px; border:1px solid var(--line); border-radius:12px; }
+  .side-user.show { display:flex; }
+  .su-avatar { position:relative; width:40px; height:40px; flex:0 0 40px; border-radius:50%; background:var(--accent);
+               color:#fff; display:grid; place-items:center; font-weight:800; font-size:16px; }
+  .su-check { position:absolute; right:-2px; bottom:-2px; width:16px; height:16px; border-radius:50%;
+              background:var(--ok); color:#fff; font-size:9px; display:grid; place-items:center; border:2px solid var(--surface); }
+  .su-name { font-size:14px; font-weight:800; }
+  .su-id { font-size:11px; color:var(--ink-soft); font-weight:600; margin-top:1px; }
+  .su-role { font-size:11px; color:var(--ink-soft); margin-top:2px; line-height:1.4; }
+
+  /* ============ 태그 인식 완료 모달 ============ */
+  .modal { position:fixed; inset:0; z-index:280; background:rgba(13,15,18,.5); display:none;
+           align-items:center; justify-content:center; padding:20px; }
+  .modal.show { display:flex; }
+  .modal-card { background:#fff; width:100%; max-width:440px; max-height:90vh; overflow-y:auto; border-radius:20px;
+                padding:26px; box-shadow:0 20px 60px rgba(0,0,0,.3); animation:modalIn .3s ease; }
+  @keyframes modalIn { from{opacity:0; transform:translateY(16px);} to{opacity:1; transform:none;} }
+  .tm-head { text-align:center; margin-bottom:20px; }
+  .tm-check { width:52px; height:52px; margin:0 auto 14px; border-radius:50%; background:var(--accent); color:#fff;
+              display:grid; place-items:center; font-size:26px; font-weight:700; }
+  .tm-title { font-size:22px; font-weight:800; }
+  .tm-sub { font-size:13px; color:var(--ink-soft); margin-top:5px; }
+  .tm-panel { border:1px solid var(--line); border-radius:16px; padding:18px; }
+  .tm-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; gap:10px; }
+  .tm-organ { font-size:20px; font-weight:800; }
+  .tm-organ .en { font-size:12px; font-weight:700; color:var(--ink-soft); letter-spacing:1px; }
+  .tm-code { font-size:12px; font-weight:600; color:var(--ink-soft); }
+  .tm-badge { font-size:11px; font-weight:700; padding:6px 11px; border-radius:100px;
+              background:var(--accent-soft); color:var(--accent); white-space:nowrap; }
+  .tm-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; }
+  .tm-stat { background:var(--bg); border-radius:12px; padding:14px 8px; text-align:center; }
+  .tm-stat .v { font-size:20px; font-weight:800; color:var(--accent); }
+  .tm-stat .v span { font-size:11px; }
+  .tm-stat .k { font-size:11px; color:var(--ink-soft); margin-top:4px; }
+  .tm-remain { background:var(--accent-soft); border-radius:12px; padding:14px 16px; display:flex;
+               justify-content:space-between; align-items:center; margin:2px 0 4px; }
+  .tm-remain .k { font-size:13px; color:var(--ink-soft); }
+  .tm-remain .v { font-size:22px; font-weight:800; color:var(--accent); }
+  .tm-row { display:flex; justify-content:space-between; padding:11px 2px; border-bottom:1px solid var(--line); font-size:14px; }
+  .tm-panel .tm-row:last-child { border-bottom:none; }
+  .tm-row .k { color:var(--ink-soft); }
+  .tm-row .v { font-weight:700; }
+  .tm-row .v.hot { color:var(--accent); }
+  .tm-sensors { margin-top:16px; }
+  .tm-sec { font-size:12px; font-weight:700; letter-spacing:.5px; color:var(--ink-soft);
+            text-transform:uppercase; margin-bottom:2px; }
+  .tm-actions { margin-top:20px; }
+  .tm-start { width:100%; padding:17px; font-size:16px; text-align:center; box-sizing:border-box; }
+  .tm-back { width:100%; margin-top:10px; text-align:center; color:var(--ink-soft); }
+</style>
+</head>
+<body>
+
+<!-- ============ 스플래시 (앱 진입) ============ -->
+<div class="splash" id="splash">
+  <div class="splash-inner">
+    <img class="splash-logo js-logo" alt="ORION" />
+    <div class="splash-name">ORION</div>
+    <div class="splash-sub">MEDICAL LOGISTICS</div>
+  </div>
+</div>
+
+<!-- ============ 의료인 로그인 ============ -->
+<div class="login" id="login">
+  <div class="login-card">
+    <div class="login-brand"><img class="login-logo js-logo" alt="ORION" /><span>ORION</span></div>
+    <h2 class="login-title">의료인 인증 로그인</h2>
+    <p class="login-sub">인증된 의료진만 접근 가능합니다.</p>
+    <div class="login-field">
+      <span class="li">🪪</span>
+      <input id="loginId" autocomplete="off" placeholder="의료인 ID (예: MED-02481)" />
+    </div>
+    <div class="login-field">
+      <span class="li">🔒</span>
+      <input id="loginPw" type="password" placeholder="비밀번호" />
+    </div>
+    <div class="login-row">
+      <label class="login-check"><input type="checkbox" id="loginKeep" checked /> 로그인 상태 유지</label>
+      <a class="login-forgot">비밀번호 찾기</a>
+    </div>
+    <button class="btn danger login-btn" id="loginBtn">의료인 인증 후 로그인</button>
+  </div>
+</div>
+
+<!-- ============ 인사 토스트 ============ -->
+<div class="toast" id="toast"></div>
+
+<!-- ============ 태그 인식 완료 상세 (인계 전 확인) ============ -->
+<div class="modal" id="tagModal">
+  <div class="modal-card">
+    <div class="tm-head">
+      <div class="tm-check">✓</div>
+      <div class="tm-title">태그 인식 완료</div>
+      <div class="tm-sub">장기 정보가 확인되었습니다.</div>
+    </div>
+
+    <div class="tm-panel">
+      <div class="tm-top">
+        <div class="tm-organ">신장 <span class="en">KIDNEY</span> <span class="tm-code">#A-1051</span></div>
+        <span class="tm-badge">✓ 인증 완료</span>
+      </div>
+      <div class="tm-stats">
+        <div class="tm-stat"><div class="v">O+</div><div class="k">혈액형 (ABO)</div></div>
+        <div class="tm-stat"><div class="v">4.1<span>°C</span></div><div class="k">내부 온도</div></div>
+        <div class="tm-stat"><div class="v">정상</div><div class="k">운송 상태</div></div>
+      </div>
+      <div class="tm-remain">
+        <span class="k">잔여 보존 가능 시간</span>
+        <span class="v" id="tmRemain">21:33:50</span>
+      </div>
+      <div class="tm-rows">
+        <div class="tm-row"><span class="k">장기 ID</span><span class="v">A-1051</span></div>
+        <div class="tm-row"><span class="k">보존 시작 시간</span><span class="v">오늘 13:42</span></div>
+        <div class="tm-row"><span class="k">RFID / Lot 태그</span><span class="v hot">인증 완료</span></div>
+      </div>
+    </div>
+
+    <div class="tm-sensors">
+      <div class="tm-sec">센서 데이터</div>
+      <div class="tm-row"><span class="k">온도</span><span class="v">4.1°C</span></div>
+      <div class="tm-row"><span class="k">습도</span><span class="v">55%</span></div>
+      <div class="tm-row"><span class="k">진동</span><span class="v">0.02 g · 안정</span></div>
+    </div>
+
+    <div class="tm-actions">
+      <button class="btn danger tm-start" id="btnHandoffStart">인계 시작</button>
+      <button class="btn tm-back" id="btnTagBack">이전 화면</button>
+    </div>
+  </div>
+</div>
+
+<!-- 우측 상단 알림 벨 — 새 알림이 오면 숫자 배지 표시 -->
+<button class="bell" id="bellBtn" title="알림">
+  <svg viewBox="0 0 24 24"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5S10.5 3.17 10.5 4v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+  <span class="bell-badge" id="bellBadge">0</span>
+</button>
+
+<div class="app">
+
+  <!-- ============ 사이드바 ============ -->
+  <aside class="side">
+    <div class="brand">
+      <!-- ORION 윙 엠블럼 로고 (참고 이미지 1200x708 좌표 기준, 좌우 대칭) -->
+      <img class="emblem" src="data:image/png;base64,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" alt="ORION" />
+      <div>
+        <div class="name">ORION</div>
+        <div class="sub">MEDICAL LOGISTICS</div>
+      </div>
+    </div>
+
+    <!-- 로그인한 의료인 (클릭 시 마이페이지) -->
+    <div class="side-user" id="sideUser" role="button" title="마이페이지 열기">
+      <div class="su-avatar">민<span class="su-check">✓</span></div>
+      <div>
+        <div class="su-name" id="suName">김민준</div>
+        <div class="su-id">MED-02481</div>
+        <div class="su-role">전남대학교병원 · 장기이식 코디네이터</div>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav">
+      <button data-view="transports" class="active">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M3 6h13v9H3zM16 9h3.5L22 12v3h-6zM7 18a1.6 1.6 0 1 0 0-3.2A1.6 1.6 0 0 0 7 18zM18 18a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z"/></svg></span>
+        운송 목록</button>
+      <button data-view="dashboard">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM14 14h6v6h-6zM4 14h6v6H4z"/></svg></span>
+        Dashboard</button>
+      <button data-view="mission">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M5 21V4M5 4c3.5-1.8 7 1.8 10.5 0v7C12 12.8 8.5 9.2 5 11"/></svg></span>
+        Mission</button>
+      <button data-view="mypage">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c0-4 4-6 8-6s8 2 8 6"/></svg></span>
+        마이페이지</button>
+    </nav>
+
+    <div class="side-foot">
+      <div><span class="dot"></span><span id="sysStatus">SYSTEM NOMINAL</span></div>
+      <div>Unit&nbsp;&nbsp;ORION-DX7</div>
+      <div>Payload&nbsp;&nbsp;Secure Bio-Capsule</div>
+    </div>
+  </aside>
+
+  <!-- ============ 메인 ============ -->
+  <main class="main">
+
+    <!-- 위험 배너 (alert 상태에서만 표시) -->
+    <div class="alert-banner">
+      <span>⚠</span>
+      <span>CRITICAL — Bio-Capsule 온도 임계치 초과. 냉각 프로토콜을 확인하십시오.</span>
+    </div>
+
+    <!-- ---------- DASHBOARD ---------- -->
+    <section class="view" id="view-dashboard">
+      <div class="topbar">
+        <div>
+          <div class="crumb">Live Control</div>
+          <h1>Mission Dashboard</h1>
+        </div>
+        <div class="sim-controls">
+          <button class="btn danger" id="btnHazard">위험 상황 시뮬레이션</button>
+          <button class="btn ghost" id="btnReset">시스템 초기화</button>
+        </div>
+      </div>
+
+      <!-- ===== 미션 플로우 히어로 (행동 중심 가이드) ===== -->
+      <div class="flow">
+        <div class="flow-steps" id="flowSteps"><!-- JS 렌더 --></div>
+        <div class="flow-main">
+          <div class="flow-now">
+            <div class="k" id="flowStage">단계 1 / 5</div>
+            <div class="t" id="flowTitle">장기 수거</div>
+            <div class="d" id="flowDesc">적출 팀으로부터 장기 인수 · 초기 검사 완료</div>
+          </div>
+          <button class="flow-btn" id="flowBtn" data-act="advance">다음 단계 →</button>
+        </div>
+      </div>
+
+      <!-- ===== 실시간 경로 지도 + 위치 텔레메트리 (운송 카드 선택 시 해당 드론 위치) ===== -->
+      <div class="grid cols-2" style="margin-bottom:18px;">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+            <h3 style="margin:0;">실시간 경로 · 지도 <span class="count-pill" id="mapSel">운송 선택</span></h3>
+            <button class="btn ghost" id="btnLocate" style="padding:7px 12px; font-size:12px;">📍 현재 위치 확인</button>
+          </div>
+          <div class="map-frame">
+            <svg viewBox="0 0 600 360" preserveAspectRatio="xMidYMid meet">
+              <g id="mapCity"></g>
+              <path class="map-park" d="M150 40 h95 a10 10 0 0 1 10 10 v70 a10 10 0 0 1 -10 10 h-95 a10 10 0 0 1 -10 -10 v-70 a10 10 0 0 1 10 -10 Z"/>
+              <text class="map-text" x="198" y="88" text-anchor="middle">RIVERSIDE PARK</text>
+              <path class="map-water" d="M-20 360 C120 300 150 250 300 240 C430 232 480 190 640 210 L640 380 L-20 380 Z"/>
+              <path class="map-water-edge" d="M-20 360 C120 300 150 250 300 240 C430 232 480 190 640 210"/>
+              <text class="map-text" x="330" y="300" fill="#5e93b0">HAN RIVER</text>
+              <line class="road-main" x1="205" y1="230" x2="228" y2="268" stroke-width="6"/>
+              <line class="road-main" x1="470" y1="180" x2="486" y2="222" stroke-width="6"/>
+              <path class="road-artery-casing" d="M0 150 C160 140 300 160 600 120" stroke-width="12"/>
+              <path class="road-artery"        d="M0 150 C160 140 300 160 600 120" stroke-width="8"/>
+              <text class="map-text" x="60" y="140">HOSPITAL AVE</text>
+              <path id="routeCasing" class="route-casing" d="M92 292 C200 210 230 130 320 118 C420 105 470 150 512 96"/>
+              <path id="routeBase"   class="route-base"   d="M92 292 C200 210 230 130 320 118 C420 105 470 150 512 96"/>
+              <path id="routeDone"   class="route-done"   d=""/>
+              <g transform="translate(92,292)">
+                <path class="hub-pin" d="M0 4 C-9 4 -14 -4 -14 -11 A14 14 0 1 1 14 -11 C14 -4 9 4 0 4 Z"/>
+                <circle cx="0" cy="-11" r="5" fill="#fff"/>
+                <path d="M-2 -14 h4 v2 h2 v4 h-2 v2 h-4 v-2 h-2 v-4 h2 z" fill="var(--accent)"/>
+                <rect class="hub-plate" x="-52" y="10" width="104" height="24" rx="6"/>
+                <text class="hub-label" x="0" y="22" text-anchor="middle">세브란스병원</text>
+                <text class="hub-sub"   x="0" y="31" text-anchor="middle">PICKUP</text>
+              </g>
+              <g transform="translate(512,96)">
+                <path class="hub-pin dest" d="M0 4 C-9 4 -14 -4 -14 -11 A14 14 0 1 1 14 -11 C14 -4 9 4 0 4 Z"/>
+                <circle cx="0" cy="-11" r="5" fill="#fff"/>
+                <path d="M-2 -14 h4 v2 h2 v4 h-2 v2 h-4 v-2 h-2 v-4 h2 z" fill="var(--accent)"/>
+                <rect class="hub-plate" x="-58" y="10" width="116" height="24" rx="6"/>
+                <text class="hub-label" x="0" y="22" text-anchor="middle">전남대학교병원</text>
+                <text class="hub-sub"   x="0" y="31" text-anchor="middle">DELIVERY</text>
+              </g>
+              <!-- 운송별 드론 마커 (JS로 렌더) -->
+              <g id="droneMarkers"></g>
+            </svg>
+          </div>
+          <p class="hint" style="margin-top:12px;">운송 목록에서 카드를 선택하면 해당 드론의 실시간 위치가 여기에 표시됩니다.</p>
+        </div>
+
+        <div class="card">
+          <h3>위치 텔레메트리</h3>
+          <div class="loc-list">
+            <div class="loc-row"><span class="k">GPS 좌표</span><span class="v" id="locGps">37.5407, 127.0793</span></div>
+            <div class="loc-row"><span class="k">고도 (Altitude)</span><span class="v" id="locAlt">120 m</span></div>
+            <div class="loc-row"><span class="k">지상 속도 (Ground Speed)</span><span class="v" id="locSpd">64 km/h</span></div>
+            <div class="loc-row"><span class="k">방위 (Heading)</span><span class="v" id="locHdg">NE 041°</span></div>
+            <div class="loc-row"><span class="k">남은 거리</span><span class="v" id="locDist">6.4 km</span></div>
+            <div class="loc-row"><span class="k">ETA</span><span class="v" id="locEta">12:41</span></div>
+          </div>
+          <div style="margin-top:16px;">
+            <div class="loc-row" style="border:none; padding-bottom:2px;">
+              <span class="k">경로 진행률</span><span class="v" id="locPct">18%</span>
+            </div>
+            <div class="progress"><i id="locBar"></i></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== Bio-Capsule 상태 (첫 화면에서 바로 보이도록 상단 배치) ===== -->
+      <div class="section-head">
+        <div>
+          <div class="crumb">Payload · 실시간 캡슐 상태</div>
+          <h2>Secure Bio-Capsule</h2>
+        </div>
+        <span class="badge ok" id="capBadge"><span class="d"></span>SECURE</span>
+      </div>
+
+      <!-- 캡슐 내부 장기 뷰어 -->
+      <div class="card" style="margin-bottom:18px;">
+        <h3>Payload Contents · 적재 장기</h3>
+        <div class="capsule-viewer">
+          <div class="capsule-glass">
+            <svg class="organ-canvas" viewBox="0 0 100 100">
+              <defs>
+                <!-- 장기 입체 그라데이션 -->
+                <radialGradient id="organGrad" cx="40%" cy="34%" r="72%">
+                  <stop offset="0%"  stop-color="#ff6f66"/>
+                  <stop offset="46%" stop-color="#e5231b"/>
+                  <stop offset="100%" stop-color="#7c0d08"/>
+                </radialGradient>
+                <!-- 스캔 빔 그라데이션 -->
+                <linearGradient id="beamGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0"  stop-color="#7ce0b4" stop-opacity="0"/>
+                  <stop offset=".5" stop-color="#39c98d" stop-opacity=".55"/>
+                  <stop offset="1"  stop-color="#7ce0b4" stop-opacity="0"/>
+                </linearGradient>
+                <!-- 장기 내부로 클리핑 (CT 슬라이스·스캔빔용) -->
+                <clipPath id="organClip"><path id="organClipPath" d=""></path></clipPath>
+              </defs>
+
+              <!-- 홀로그램 그리드 배경 -->
+              <g class="holo" stroke="#9fb1c4" stroke-width=".35" opacity=".22">
+                <line x1="0" y1="25" x2="100" y2="25"/><line x1="0" y1="50" x2="100" y2="50"/>
+                <line x1="0" y1="75" x2="100" y2="75"/><line x1="25" y1="0" x2="25" y2="100"/>
+                <line x1="50" y1="0" x2="50" y2="100"/><line x1="75" y1="0" x2="75" y2="100"/>
+              </g>
+
+              <!-- 회전 조준 레티클 -->
+              <g class="reticle" fill="none" stroke="#e5231b" stroke-width=".7" opacity=".5">
+                <circle cx="50" cy="55" r="40" stroke-dasharray="2 7"/>
+                <path d="M50 12 v6 M50 92 v-6 M8 55 h6 M92 55 h-6"/>
+              </g>
+
+              <!-- 장기 본체 + 내부 스캔 -->
+              <g class="organ-body">
+                <path id="organPath" d="" fill="url(#organGrad)"></path>
+                <g clip-path="url(#organClip)">
+                  <!-- CT 슬라이스 라인 -->
+                  <g class="ct-lines" stroke="#340705" stroke-width=".5" opacity=".3">
+                    <line x1="0" y1="32" x2="100" y2="32"/><line x1="0" y1="40" x2="100" y2="40"/>
+                    <line x1="0" y1="48" x2="100" y2="48"/><line x1="0" y1="56" x2="100" y2="56"/>
+                    <line x1="0" y1="64" x2="100" y2="64"/><line x1="0" y1="72" x2="100" y2="72"/>
+                  </g>
+                  <!-- 스캔 글로우 (장기 중앙을 가로지르는 밝기 맥동) -->
+                  <rect class="scan-beam" x="0" y="0" width="100" height="100" fill="url(#beamGrad)"/>
+                </g>
+                <!-- 외곽 하이라이트(림 라이트) -->
+                <path id="organEdge" d="" fill="none" stroke="#ffdad6" stroke-opacity=".75" stroke-width=".7"></path>
+              </g>
+
+              <!-- 코너 HUD 브래킷 -->
+              <g class="hud" fill="none" stroke="#0d0f12" stroke-opacity=".45" stroke-width="1.1" stroke-linecap="round">
+                <path d="M12 22 V12 H22"/><path d="M88 22 V12 H78"/>
+                <path d="M12 88 V98 H22"/><path d="M88 88 V98 H78"/>
+              </g>
+            </svg>
+          </div>
+          <div class="capsule-meta">
+            <div class="row2">
+              <span class="big" id="organLabel">심장 (Heart)</span>
+              <span class="badge ok"><span class="d"></span>VIABLE</span>
+            </div>
+            <div class="line" id="organDonor">Donor #A-2291 · O+ · 34y</div>
+            <div class="line" id="organIschemia">허용 허혈시간 4시간 이내</div>
+            <div class="line">Temp <span id="organTemp">4.0</span>°C · 저온 보존 유지</div>
+            <!-- 데모용 장기 전환 탭 (JS로 렌더) -->
+            <div class="organ-tabs" id="organTabs"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid cols-2" style="margin-bottom:18px;">
+        <!-- 무결성 링 -->
+        <div class="card">
+          <h3>Capsule Integrity</h3>
+          <div class="integrity-ring">
+            <div class="ring">
+              <svg width="150" height="150" viewBox="0 0 150 150">
+                <circle cx="75" cy="75" r="64" fill="none" stroke="#eef0f3" stroke-width="12"/>
+                <circle id="ringArc" cx="75" cy="75" r="64" fill="none" stroke="#12925a"
+                        stroke-width="12" stroke-linecap="round"
+                        stroke-dasharray="402" stroke-dashoffset="0"/>
+              </svg>
+              <div class="num" id="ringNum">99%</div>
+            </div>
+            <div>
+              <div class="metric" style="margin-bottom:10px;">
+                <div class="label">Bio-Lock</div>
+                <div class="value" id="capLock" style="font-size:20px; margin-top:6px;">LOCKED</div>
+              </div>
+              <div class="metric">
+                <div class="label">Cooling Module</div>
+                <div class="value" id="capCool" style="font-size:20px; margin-top:6px;">ACTIVE</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 센서 상태 -->
+        <div class="card">
+          <h3>Sensor Array</h3>
+          <div class="sensor-list" id="sensorList"><!-- JS로 렌더 --></div>
+        </div>
+      </div>
+
+      <!-- 핵심 지표 4종 -->
+      <div class="grid cols-4" style="margin-bottom:18px;">
+        <div class="card metric">
+          <div class="label"><svg viewBox="0 0 24 24"><path d="M3 12h4l2 5 4-13 2 8h6"/></svg>Mission Status</div>
+          <div class="value" id="mMission" style="font-size:22px; margin-top:14px;">IN&nbsp;TRANSIT</div>
+          <div class="note" id="mMissionNote">드론 순항 중 · 안정</div>
+        </div>
+        <div class="card metric">
+          <div class="label"><svg viewBox="0 0 24 24"><path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0z"/></svg>Capsule Temp</div>
+          <div class="value" id="mTemp">4.0<span class="unit">°C</span></div>
+          <div class="note">목표 2.0 – 6.0 °C</div>
+        </div>
+        <div class="card metric">
+          <div class="label"><svg viewBox="0 0 24 24"><rect x="2" y="8" width="16" height="9" rx="2"/><path d="M21 11v3"/></svg>Battery</div>
+          <div class="value" id="mBatt">78<span class="unit">%</span></div>
+          <div class="note" id="mBattNote">약 34분 비행 가능</div>
+        </div>
+        <div class="card metric">
+          <div class="label"><svg viewBox="0 0 24 24"><path d="M4 20v-3M9 20v-7M14 20v-10M19 20V5"/></svg>Telemetry Latency</div>
+          <div class="value" id="mLat">42<span class="unit">ms</span></div>
+          <div class="note">링크 상태 · 우수</div>
+        </div>
+      </div>
+
+      <!-- ETA / 거리 + 실시간 그래프 -->
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>Route · ETA</h3>
+          <div class="grid cols-2" style="gap:14px;">
+            <div class="metric">
+              <div class="label">ETA</div>
+              <div class="value" id="mEta" style="font-size:32px;">12:41</div>
+              <div class="note" id="mEtaNote">도착까지 약 8분</div>
+            </div>
+            <div class="metric">
+              <div class="label">Distance Left</div>
+              <div class="value" id="mDist" style="font-size:32px;">6.4<span class="unit">km</span></div>
+              <div class="note">St. Mary → Central TX</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card chart-wrap">
+          <div class="chart-head">
+            <h3 style="margin:0;">Capsule Temp · Live</h3>
+            <span class="cur" id="chartCur">4.0°C</span>
+          </div>
+          <svg class="spark" id="spark" viewBox="0 0 300 120" preserveAspectRatio="none">
+            <line class="grid-line" x1="0" y1="30"  x2="300" y2="30"/>
+            <line class="grid-line" x1="0" y1="60"  x2="300" y2="60"/>
+            <line class="grid-line" x1="0" y1="90"  x2="300" y2="90"/>
+            <polyline id="sparkLine" fill="none" stroke="#e5231b" stroke-width="2.5"
+                      points="" stroke-linejoin="round" stroke-linecap="round"/>
+          </svg>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ---------- TRANSPORTS · 운송 목록 ---------- -->
+    <section class="view active" id="view-transports">
+      <div class="topbar">
+        <div>
+          <div class="crumb">Transports</div>
+          <h1>운송 목록 <span class="count-pill" id="txCount">0건 진행 중</span></h1>
+        </div>
+      </div>
+
+      <!-- 태그 스캔 배너 (클릭 시 RFID 인계 화면으로) -->
+      <div class="scan-banner" id="scanBanner">
+        <div class="sic">
+          <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h6l8 8-6 6-8-8V7Zm4 1.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8Z"/></svg>
+        </div>
+        <div class="st">
+          <b>RFID 태그 스캔</b>
+          <p>캡슐 태그를 인식해 인계를 진행하세요</p>
+        </div>
+        <span class="arr">→</span>
+      </div>
+
+      <!-- 안내: 카드 클릭 시 대시보드에서 위치 확인 -->
+      <p class="hint" style="margin:-4px 0 14px;">운송 카드를 누르면 Dashboard에서 해당 드론의 실시간 위치를 확인할 수 있습니다.</p>
+
+      <!-- 필터 탭 -->
+      <div class="pill-tabs" id="txTabs">
+        <button data-filter="all" class="active">전체</button>
+        <button data-filter="active">운송 중</button>
+        <button data-filter="res">예약</button>
+      </div>
+
+      <!-- 운송 카드 그리드 (JS로 렌더) -->
+      <div class="tx-grid" id="txGrid"></div>
+    </section>
+
+    <!-- ---------- MISSION ---------- -->
+    <section class="view" id="view-mission">
+      <div class="topbar">
+        <div>
+          <div class="crumb">Process</div>
+          <h1>Mission Timeline</h1>
+        </div>
+        <button class="btn ghost" id="btnAdvance">다음 단계 진행 →</button>
+      </div>
+
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>Transport Sequence</h3>
+          <p class="hint" style="margin-bottom:14px;">각 단계를 클릭하면 현재 진행 단계가 변경됩니다.</p>
+          <div class="timeline" id="timeline"><!-- JS로 렌더 --></div>
+        </div>
+
+        <div class="card">
+          <h3>Mission Log</h3>
+          <div class="log" id="missionLog"><!-- JS로 누적 --></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- HANDOFF ---------- -->
+    <section class="view" id="view-handoff">
+      <div class="topbar">
+        <div>
+          <div class="crumb">Chain of Custody</div>
+          <h1>인계 · RFID 태그 인증</h1>
+        </div>
+      </div>
+
+      <div class="card handoff-box">
+        <!-- 인계 대상 헤더 -->
+        <div class="ho-head">
+          <div>
+            <div class="ho-organ" id="hoOrgan">신장</div>
+            <div class="ho-code">운송 코드 · A-1051</div>
+          </div>
+          <span class="ho-badge" id="hoBadge"><span class="d"></span>인계 대기</span>
+        </div>
+
+        <!-- 인계 정보 필드 -->
+        <div class="ho-fields">
+          <div class="ho-row"><span class="k">수령 병원</span><span class="v">전남대학교병원</span></div>
+          <div class="ho-row"><span class="k">담당 의료진</span><span class="v">김민준 · 코디네이터</span></div>
+          <div class="ho-row"><span class="k">예상 도착 시간</span><span class="v">도착 완료</span></div>
+          <div class="ho-row"><span class="k">RFID / Lot 태그</span><span class="v pend" id="rfidStatus"><span class="dot"></span>인식 대기</span></div>
+          <div class="ho-row"><span class="k">운송 장비 상태</span><span class="v ok"><span class="dot"></span>정상</span></div>
+        </div>
+
+        <div class="scan-status" id="scanStatus"></div>
+        <div class="handoff-result" id="authResult"></div>
+
+        <!-- 액션 -->
+        <button class="btn danger ho-scan" id="btnScan">
+          <svg class="rfid-ico" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4" fill="#fff" stroke="none"/><path d="M9 9a4 4 0 0 1 0 6M12 6.5a8 8 0 0 1 0 11"/></svg>
+          RFID 태그 인식 후 인계하기
+        </button>
+        <button class="btn ho-cancel" id="btnCancelScan">취소</button>
+
+        <div class="receipt" id="receipt">
+          ── CUSTODY TRANSFER RECEIPT ──<br/>
+          UNIT&nbsp;&nbsp;&nbsp;&nbsp;: ORION-DX7<br/>
+          PAYLOAD&nbsp;: Secure Bio-Capsule<br/>
+          STATUS&nbsp;&nbsp;: DELIVERED / VERIFIED<br/>
+          TAG&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: ORION-0427<br/>
+          <span id="receiptTime"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- ALERTS · 운송 알림 ---------- -->
+    <section class="view" id="view-alerts">
+      <div class="topbar">
+        <div>
+          <div class="crumb">Real-time Telemetry</div>
+          <h1>운송 알림 · Alerts</h1>
+        </div>
+        <button class="btn ghost" id="btnClearAlerts">모두 읽음 처리</button>
+      </div>
+
+      <div class="card">
+        <h3>Notification Feed</h3>
+        <p class="hint" style="margin-bottom:16px;">생체 상태 · 온도 · 위치 · 배터리 등 중요 이벤트가 실시간으로 표시됩니다.</p>
+        <div class="alert-feed" id="alertFeed">
+          <div class="empty">수신된 알림이 없습니다.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- MY PAGE · 마이페이지 ---------- -->
+    <section class="view" id="view-mypage">
+      <div class="topbar">
+        <div>
+          <div class="crumb">Account</div>
+          <h1>마이페이지</h1>
+        </div>
+        <button class="btn ghost" id="btnLogout">로그아웃</button>
+      </div>
+
+      <!-- 프로필 히어로 -->
+      <div class="card profile-hero">
+        <div class="ph-avatar">민<span class="su-check">✓</span></div>
+        <div class="ph-info">
+          <div class="ph-name">김민준</div>
+          <div class="ph-sub">MED-02481 · 장기이식 코디네이터</div>
+          <div class="ph-badges">
+            <span class="badge ok"><span class="d"></span>의료인 인증 완료</span>
+            <span class="badge ok"><span class="d"></span>온라인</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 활동 요약 -->
+      <div class="grid cols-4" style="margin:18px 0;">
+        <div class="card metric">
+          <div class="label">담당 운송</div>
+          <div class="value" id="myActive" style="font-size:26px; margin-top:10px;">0<span class="unit">건</span></div>
+          <div class="note">현재 운송 중</div>
+        </div>
+        <div class="card metric">
+          <div class="label">완료 인계</div>
+          <div class="value" style="font-size:26px; margin-top:10px;">128<span class="unit">건</span></div>
+          <div class="note">누적 인계 완료</div>
+        </div>
+        <div class="card metric">
+          <div class="label">누적 운송 거리</div>
+          <div class="value" style="font-size:26px; margin-top:10px;">1,204<span class="unit">km</span></div>
+          <div class="note">최근 12개월</div>
+        </div>
+        <div class="card metric">
+          <div class="label">근무 상태</div>
+          <div class="value" style="font-size:22px; margin-top:12px; color:var(--ok);">ON DUTY</div>
+          <div class="note">교대 09:00 – 21:00</div>
+        </div>
+      </div>
+
+      <div class="grid cols-2">
+        <!-- 개인 정보 -->
+        <div class="card">
+          <h3>개인 정보</h3>
+          <div class="loc-list" style="margin-top:6px;">
+            <div class="loc-row"><span class="k">이름</span><span class="v">김민준</span></div>
+            <div class="loc-row"><span class="k">사번 (의료인 ID)</span><span class="v">MED-02481</span></div>
+            <div class="loc-row"><span class="k">소속</span><span class="v">전남대학교병원</span></div>
+            <div class="loc-row"><span class="k">직무</span><span class="v">장기이식 코디네이터</span></div>
+            <div class="loc-row"><span class="k">연락처</span><span class="v">010-2481-0427</span></div>
+            <div class="loc-row"><span class="k">이메일</span><span class="v">mj.kim@cnuh.or.kr</span></div>
+          </div>
+        </div>
+
+        <!-- 환경 설정 -->
+        <div class="card">
+          <h3>환경 설정</h3>
+          <div class="setting-list" style="margin-top:6px;">
+            <div class="setting-row">
+              <div><div class="s-t">실시간 운송 알림</div><div class="s-d">위치·온도·배터리 이벤트 수신</div></div>
+              <button class="toggle on" data-setting="알림" aria-pressed="true"><span class="knob"></span></button>
+            </div>
+            <div class="setting-row">
+              <div><div class="s-t">위험 상황 경고음</div><div class="s-d">임계치 초과 시 소리로 알림</div></div>
+              <button class="toggle on" data-setting="경고음" aria-pressed="true"><span class="knob"></span></button>
+            </div>
+            <div class="setting-row">
+              <div><div class="s-t">이메일 리포트</div><div class="s-d">일일 운송 요약 메일 수신</div></div>
+              <button class="toggle" data-setting="이메일 리포트" aria-pressed="false"><span class="knob"></span></button>
+            </div>
+          </div>
+          <button class="btn danger" id="btnLogout2" style="width:100%; margin-top:20px;">로그아웃</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+/* ============================================================
+   ORION 관제 앱 — 클라이언트 전용 로직 (더미 데이터 기반)
+   ============================================================ */
+
+/* ---- 1. 앱 상태 (single source of truth) ---- */
+const state = {
+  hazard: false,          // 위험 상황 여부
+  temp: 4.0,              // 캡슐 온도 (°C)
+  battery: 78,            // 배터리 (%)
+  latency: 42,            // 텔레메트리 지연 (ms)
+  distance: 6.4,          // 남은 거리 (km)
+  etaMin: 8,              // 도착까지 남은 분
+  integrity: 99,          // 캡슐 무결성 (%)
+  history: [],            // 온도 그래프용 최근값 배열
+  currentStep: 0,         // 미션 현재 단계 인덱스 (0부터) — 플로우 시작점
+  handoffDone: false,     // 인계 완료 여부 (미션 종료)
+  organ: "heart",         // 현재 캡슐에 적재된 장기 (heart / kidney / liver)
+  routeProgress: 0,       // 경로 진행률 (0~1) — 이송 단계부터 증가
+  selectedTx: null,       // 지도에서 선택된 운송 ID (드론별 위치 추적)
+  alerts: [],             // 운송 알림 목록
+  unread: 0,              // 읽지 않은 알림 수 (벨 배지)
+  lowBattNotified: false, // 저배터리 알림 중복 방지 플래그
+};
+
+const ROUTE_TOTAL = 6.4;  // 전체 경로 거리 (km)
+
+/* ------------------------------------------------------------
+   장기 데이터 — 캡슐 뷰어 · 운송 목록 · 장기 정보에서 공통 사용
+   · path : 캡슐 뷰어용 큰 실루엣 (viewBox 100x100)
+   · icon : 카드/리스트용 아이콘 내부 SVG (viewBox 0 0 20 20, fill=currentColor)
+   · golden / group : 장기 정보 라이브러리용 골든타임 · 부위 분류
+   ------------------------------------------------------------ */
+const ORGAN_DATA = {
+  heart: {
+    kr: "심장", en: "HEART", golden: "4시간", group: "흉부", beat: true,
+    donor: "Donor #A-2291 · O+ · 34y", ischemia: "허용 허혈시간 4시간 이내",
+    path: "M55 26 C52 20 60 15 66 20 C69 13 79 15 77 24 C85 27 86 37 79 42 C86 52 81 65 65 76 C58 81 49 82 42 77 C29 69 24 54 29 43 C33 34 47 33 55 42 Z",
+    icon: '<path d="M10 17 C3 12 1 8 3 5 C4.6 2.7 7.6 3 10 6 C12.4 3 15.4 2.7 17 5 C19 8 17 12 10 17Z"/>',
+  },
+  lung: {
+    kr: "폐", en: "LUNG", golden: "6시간", group: "흉부",
+    donor: "Donor #P-2044 · A- · 27y", ischemia: "허용 허혈시간 6시간 이내",
+    path: "M45 18 v34 c-3 1 -16 4 -19 20 c-2 12 -1 24 9 24 c9 0 10 -11 10 -20 V18 Z M55 18 v34 c3 1 16 4 19 20 c2 12 1 24 -9 24 c-9 0 -10 -11 -10 -20 V18 Z",
+    icon: '<path d="M9.2 3 v6 h1.6 V3 Z"/><path d="M8 9 c-2 .7 -3.4 2.6 -3.6 5 c-.2 2.4 .2 5 2.4 5 c2 0 2.2 -2.2 2.2 -4 V9 Z"/><path d="M12 9 c2 .7 3.4 2.6 3.6 5 c.2 2.4 -.2 5 -2.4 5 c-2 0 -2.2 -2.2 -2.2 -4 V9 Z"/>',
+  },
+  liver: {
+    kr: "간", en: "LIVER", golden: "12시간", group: "복부",
+    donor: "Donor #L-0777 · B+ · 29y", ischemia: "허용 허혈시간 12시간 이내",
+    path: "M18 34 C40 26 68 26 84 34 C86 50 74 66 54 70 C40 73 26 66 20 54 C17 47 17 40 18 34 Z",
+    icon: '<path d="M3 7 C8 5 14 5 17 7 C17.4 11 13 14 9 13 C6 12.3 3.6 10 3 7Z"/>',
+  },
+  kidney: {
+    kr: "신장", en: "KIDNEY", golden: "24시간", group: "복부",
+    donor: "Donor #K-1043 · A+ · 41y", ischemia: "허용 허혈시간 24시간 이내",
+    path: "M62 22 C40 20 30 38 32 55 C34 72 48 82 62 78 C54 70 52 60 58 54 C64 48 64 40 62 22 Z",
+    icon: '<path d="M13 4 C8 4 5 7 5.5 10.6 C6 14 9 16 12 15 C10.2 13.6 9.6 11 11 10 C12.6 9 12.6 6 13 4Z"/>',
+  },
+  pancreas: {
+    kr: "췌장", en: "PANCREAS", golden: "12시간", group: "복부",
+    donor: "Donor #N-3120 · O- · 38y", ischemia: "허용 허혈시간 12시간 이내",
+    path: "M14 42 C40 30 72 36 88 56 C93 62 87 72 77 67 C55 57 34 55 17 54 C10 51 9 45 14 42 Z",
+    icon: '<path d="M3 8 C7 6 12 7 16 10 C17 11 16 12.6 14.2 12.1 C10 11 6 10 3.6 9.6 C2.9 9.3 2.6 8.4 3 8Z"/>',
+  },
+  cornea: {
+    kr: "각막", en: "CORNEA", golden: "14일", group: "조직",
+    donor: "Donor #C-5510 · AB+ · 52y", ischemia: "허용 보존기간 14일 이내",
+    path: "M20 50 C35 26 65 26 80 50 C65 74 35 74 20 50 Z M50 40 a10 10 0 1 0 0.1 0 Z",
+    icon: '<circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.6"/>',
+  },
+};
+
+// 캡슐 뷰어 등에서 계속 쓰던 이름 유지 (별칭)
+const ORGANS = ORGAN_DATA;
+
+// 실제 캡슐에 적재되는 장기는 2~3종만 노출 (뷰어 탭)
+const CAPSULE_ORGANS = ["heart", "liver", "kidney"];
+
+// 장기 아이콘 SVG 반환 헬퍼
+function organIcon(key) {
+  return `<svg viewBox="0 0 20 20">${(ORGAN_DATA[key] || ORGAN_DATA.heart).icon}</svg>`;
+}
+
+/* 운송 목록 더미 데이터 */
+const TRANSPORTS = [
+  { cap: "X-1", organ: "liver",  id: "A-1039", from: "세브란스병원",   to: "전남대학교병원", arrive: "15:48 도착", safe: 1553, pct: 62, level: "warning",  status: "active" },
+  { cap: "X-2", organ: "lung",   id: "A-1028", from: "국립암센터",     to: "전남대학교병원", arrive: "15:53 도착", safe: 242,  pct: 88, level: "critical", status: "active" },
+  { cap: "X-1", organ: "heart",  id: "A-1042", from: "서울대병원",     to: "전남대학교병원", arrive: "16:10 도착", safe: 2280, pct: 40, level: "normal",   status: "active" },
+  { cap: "X-2", organ: "kidney", id: "A-1051", from: "분당서울대병원", to: "전남대학교병원", arrive: "도착 완료",  safe: 0,    pct: 100, level: "reserved", status: "res" },
+  { cap: "X-3", organ: "cornea", id: "A-1060", from: "김안과병원",     to: "전남대학교병원", arrive: "16:00 출발", safe: 0,    pct: 0,   level: "reserved", status: "res" },
+];
+
+// 초 → MM:SS 포맷
+function fmtMMSS(s) {
+  s = Math.max(0, s | 0);
+  const m = Math.floor(s / 60), ss = s % 60;
+  return (m < 10 ? "0" : "") + m + ":" + (ss < 10 ? "0" : "") + ss;
+}
+
+/* 미션 단계 정의 */
+const STEPS = [
+  { t: "장기 수거",      d: "적출 팀으로부터 장기 인수 · 초기 검사 완료" },
+  { t: "캡슐 보관",      d: "Secure Bio-Capsule 밀폐 · 냉각 시작" },
+  { t: "경로 계산",      d: "관제 센터가 최적 비행 경로 산출" },
+  { t: "드론 이송",      d: "ORION-DX7 순항 · 실시간 모니터링" },
+  { t: "병원 인계",      d: "도착 후 태그 스캔으로 인수인계 완료" },
+];
+
+/* 각 단계에서 사용자가 누르는 '다음 행동' 정의
+   · next : 클릭 시 이동할 단계 (없으면 마지막 → 태그 인계로)
+   · view : 함께 이동할 화면 */
+const FLOW = [
+  { btn: "장기 수거 완료",        next: 1 },
+  { btn: "캡슐 밀폐 · 냉각 시작",  next: 2 },
+  { btn: "최적 경로 계산",        next: 3, view: "transports" },
+  { btn: "드론 발사 · 이송 시작",  next: 4, view: "transports" },
+  { btn: "병원 도착 · 태그 인계",  view: "handoff" },
+];
+
+/* 센서 정의 (표시용) */
+const SENSORS = [
+  { key: "vib",  n: "진동 센서",  normal: "0.02 g · 안정",   alert: "0.31 g · 임계 초과" },
+  { key: "prs",  n: "압력 센서",  normal: "101.3 kPa · 정상", alert: "97.1 kPa · 변동 감지" },
+  { key: "tmp",  n: "온도 센서",  normal: "4.0 °C · 정상",    alert: "11.4 °C · 상승" },
+];
+
+/* ---- 2. 유틸 ---- */
+const $  = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+
+// 현재 시각 문자열 (HH:MM:SS)
+function clock() {
+  const d = new Date();
+  return d.toTimeString().slice(0, 8);
+}
+
+// 미션 로그 추가
+function addLog(msg, isAlert = false) {
+  const log = $("#missionLog");
+  const row = document.createElement("div");
+  row.className = "row";
+  row.innerHTML = `<span class="ts">${clock()}</span>
+                   <span class="msg ${isAlert ? "alert" : ""}">${msg}</span>`;
+  log.prepend(row); // 최신 로그가 위로 쌓이도록
+}
+
+/* 운송 알림 추가 — level: "info" | "ok" | "crit" */
+function pushAlert(msg, level = "info") {
+  state.alerts.unshift({ msg, level, ts: clock() });
+  if (state.alerts.length > 30) state.alerts.pop();
+  // 알림 화면을 보고 있지 않으면 미확인 카운트 증가
+  const viewingAlerts = $("#view-alerts").classList.contains("active");
+  if (!viewingAlerts) state.unread++;
+  renderAlerts();
+  updateBell(true);
+}
+
+// 알림 피드 렌더
+function renderAlerts() {
+  const feed = $("#alertFeed");
+  if (state.alerts.length === 0) {
+    feed.innerHTML = '<div class="empty">수신된 알림이 없습니다.</div>';
+  } else {
+    feed.innerHTML = state.alerts.map((a) => `
+      <div class="alert-item ${a.level}">
+        <span class="tag"></span>
+        <div class="body">
+          <div class="m">${a.msg}</div>
+          <div class="meta">ORION-DX7 · ${a.ts}</div>
+        </div>
+      </div>`).join("");
+  }
+}
+
+// 벨 배지 갱신 (shake=true면 살짝 흔들림)
+function updateBell(shake) {
+  const bell = $("#bellBtn");
+  const badge = $("#bellBadge");
+  badge.textContent = state.unread > 9 ? "9+" : state.unread;
+  badge.classList.toggle("show", state.unread > 0);
+  if (shake && state.unread > 0) {
+    bell.classList.remove("bell-ring");
+    void bell.offsetWidth;        // 리플로우로 애니메이션 재시작
+    bell.classList.add("bell-ring");
+  }
+}
+
+// 벨 클릭 → 알림 화면 이동 + 미확인 초기화
+$("#bellBtn").addEventListener("click", () => {
+  state.unread = 0;
+  updateBell(false);
+  goView("alerts");
+});
+
+/* ---- 3. 화면(뷰) 전환 ---- */
+// 뷰 전환 공통 함수 (내비 버튼 / 프로그램 이동 모두 사용)
+function goView(target) {
+  $$(".nav button").forEach((b) => b.classList.toggle("active", b.dataset.view === target));
+  $$(".view").forEach((v) => v.classList.remove("active"));
+  const view = $("#view-" + target);
+  if (view) view.classList.add("active");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+$("#nav").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-view]");
+  if (!btn) return;
+  goView(btn.dataset.view);
+});
+
+/* ---- 4. Dashboard 렌더 ---- */
+function renderDashboard() {
+  const alert = state.hazard;
+
+  // 미션 상태 — 현재 플로우 단계를 반영
+  $("#mMission").textContent = alert ? "TEMP ALERT"
+    : state.handoffDone ? "DELIVERED" : STEPS[state.currentStep].t;
+  $("#mMission").classList.toggle("is-alert", alert);
+  $("#mMissionNote").textContent = alert ? "온도 이상 · 즉시 조치 필요"
+    : state.handoffDone ? "인계 완료 · 미션 종료" : STEPS[state.currentStep].d;
+
+  // 온도
+  $("#mTemp").innerHTML = state.temp.toFixed(1) + '<span class="unit">°C</span>';
+  $("#mTemp").classList.toggle("is-alert", alert);
+
+  // 배터리
+  $("#mBatt").innerHTML = Math.round(state.battery) + '<span class="unit">%</span>';
+  $("#mBattNote").textContent = "약 " + Math.max(0, Math.round(state.battery * 0.44)) + "분 비행 가능";
+
+  // 지연시간
+  $("#mLat").innerHTML = Math.round(state.latency) + '<span class="unit">ms</span>';
+  $("#mLat").classList.toggle("is-alert", state.latency > 120);
+
+  // 거리 / ETA
+  $("#mDist").innerHTML = state.distance.toFixed(1) + '<span class="unit">km</span>';
+  $("#mEtaNote").textContent = "도착까지 약 " + Math.max(0, Math.round(state.etaMin)) + "분";
+
+  $("#chartCur").textContent = state.temp.toFixed(1) + "°C";
+  drawSpark();
+}
+
+// SVG 실시간 그래프 그리기
+function drawSpark() {
+  const h = state.history;
+  if (h.length === 0) return;
+  // 온도 범위를 0~15°C 로 매핑 → y 좌표 (위가 낮은 값)
+  const W = 300, H = 120, min = 0, max = 15;
+  const pts = h.map((v, i) => {
+    const x = (i / (h.length - 1 || 1)) * W;
+    const y = H - ((v - min) / (max - min)) * H;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  const line = $("#sparkLine");
+  line.setAttribute("points", pts);
+  line.setAttribute("stroke", state.hazard ? "#e5231b" : "#12925a");
+}
+
+/* ---- 4b. Map · 위치 렌더 ---- */
+let routeLen = 0; // 경로 전체 길이 (초기화 시 계산)
+
+// 도시 블록 + 경로 길이 초기 세팅 (1회)
+function initMap() {
+  // 규칙적인 그리드로 도시 블록 생성 → 블록 사이 여백이 도로처럼 보인다
+  const city = $("#mapCity");
+  const colW = 54, rowH = 48, gap = 7;
+  let s = "";
+  let n = 0;
+  for (let x = -colW; x < 620; x += colW) {
+    for (let y = -rowH; y < 380; y += rowH) {
+      // 블록마다 약간의 크기·색 변화를 주어 단조롭지 않게
+      const cls = n % 3 === 0 ? "b2" : n % 5 === 0 ? "b3" : "";
+      const jitter = (n % 4) * 1.2; // 미세한 폭 변화
+      s += `<rect class="map-block ${cls}" rx="3"
+              x="${x + gap / 2}" y="${y + gap / 2}"
+              width="${colW - gap - jitter}" height="${rowH - gap}"/>`;
+      n++;
+    }
+  }
+  city.innerHTML = s;
+
+  const base = $("#routeBase");
+  routeLen = base.getTotalLength();
+  // 진행선(routeDone)은 같은 경로를 dash로 부분만 노출
+  const done = $("#routeDone");
+  done.setAttribute("d", base.getAttribute("d"));
+  done.setAttribute("stroke-dasharray", routeLen);
+}
+
+// 선택된 운송 결정 — 명시 선택이 없으면 첫 번째 운송 중 건
+function selectedTransport() {
+  return TRANSPORTS.find((t) => t.id === state.selectedTx)
+      || TRANSPORTS.find((t) => t.status === "active")
+      || TRANSPORTS[0];
+}
+
+function renderMap() {
+  const base = $("#routeBase");
+  if (!routeLen) return;
+
+  const sel = selectedTransport();
+  state.selectedTx = sel ? sel.id : null;
+
+  // 운송별 드론 마커 — 각 운송의 진행률(pct) 위치에 배치
+  const markers = TRANSPORTS.map((t) => {
+    const p = Math.max(0, Math.min(1, t.pct / 100));
+    const pt = base.getPointAtLength(routeLen * p);
+    const isSel = sel && t.id === sel.id;
+    const o = ORGAN_DATA[t.organ];
+    return `
+      <g class="drone ${isSel ? "sel" : ""}" data-id="${t.id}"
+         transform="translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})">
+        <circle class="drone-ring" cx="0" cy="0" r="6"/>
+        <circle class="drone-dot"  cx="0" cy="0" r="${isSel ? 6 : 4.5}"/>
+        <g transform="translate(0,-13)">
+          <rect class="drone-tag" x="-26" y="-12" width="52" height="15" rx="4"/>
+          <text class="drone-tag-t" x="0" y="-1" text-anchor="middle">${o.kr} #${t.id.replace("A-", "")}</text>
+        </g>
+      </g>`;
+  }).join("");
+  $("#droneMarkers").innerHTML = markers;
+
+  // 진행선: 선택된 드론 위치까지만 그려지도록 dashoffset 조절
+  const sp = sel ? Math.max(0, Math.min(1, sel.pct / 100)) : 0;
+  $("#routeDone").setAttribute("stroke-dashoffset", routeLen * (1 - sp));
+
+  // 지도 헤더 라벨 — 선택된 운송 표시
+  const mapSel = $("#mapSel");
+  if (mapSel) mapSel.textContent = sel ? `${ORGAN_DATA[sel.organ].kr} #${sel.id}` : "운송 선택";
+
+  // 위치 텔레메트리 — 선택된 운송 기준 (진행률 기반 의사 데이터)
+  if (sel) {
+    const lat = (37.5407 + sp * 0.061).toFixed(4);
+    const lng = (127.0793 + sp * 0.048).toFixed(4);
+    const active = sel.status === "active";
+    $("#locGps").textContent  = `${lat}, ${lng}`;
+    $("#locAlt").textContent  = (active ? 120 : 0) + " m";
+    $("#locSpd").textContent  = (!active ? 0 : sel.level === "critical" ? 48 : 64) + " km/h";
+    $("#locHdg").textContent  = "NE 041°";
+    $("#locDist").textContent = (ROUTE_TOTAL * (1 - sp)).toFixed(1) + " km";
+    $("#locEta").textContent  = sel.arrive;
+    $("#locPct").textContent  = sel.pct + "%";
+    $("#locBar").style.width  = sel.pct + "%";
+    $("#locBar").style.background = sel.level === "critical" ? "#e5231b" : "var(--accent)";
+  }
+}
+
+// "현재 위치 확인" 버튼 — 선택된 드론 좌표 핑 + 알림/로그 기록
+$("#btnLocate").addEventListener("click", () => {
+  const sel = selectedTransport();
+  const gps = $("#locGps").textContent;
+  const label = sel ? `운송 #${sel.id} (${ORGAN_DATA[sel.organ].kr})` : "드론";
+  pushAlert(`위치 확인 완료 — ${label} · 좌표 ${gps}`, "ok");
+  addLog(`위치 확인 요청 — ${label} · GPS ${gps}`);
+});
+
+/* ---- 5. Mission 렌더 ---- */
+function renderTimeline() {
+  const tl = $("#timeline");
+  tl.innerHTML = "";
+  STEPS.forEach((s, i) => {
+    const cls = i < state.currentStep ? "done"
+              : i === state.currentStep ? "current" : "";
+    const el = document.createElement("div");
+    el.className = "step " + cls;
+    el.dataset.step = i;
+    el.innerHTML = `
+      <div class="rail">
+        <div class="knob">${i < state.currentStep ? "✓" : (i + 1)}</div>
+        <div class="bar"></div>
+      </div>
+      <div class="body">
+        <div class="t">${s.t}</div>
+        <div class="d">${s.d}</div>
+      </div>`;
+    tl.appendChild(el);
+  });
+}
+
+// 타임라인 클릭 → 현재 단계 변경
+$("#timeline").addEventListener("click", (e) => {
+  const step = e.target.closest(".step");
+  if (!step) return;
+  const i = Number(step.dataset.step);
+  setStep(i);
+});
+
+// "다음 단계 진행" 버튼
+$("#btnAdvance").addEventListener("click", () => {
+  const next = Math.min(state.currentStep + 1, STEPS.length - 1);
+  setStep(next);
+});
+
+function setStep(i) {
+  if (i === state.currentStep) return;
+  state.currentStep = i;
+  renderTimeline();
+  renderFlow();
+  renderDashboard();
+  addLog(`단계 전환 → [${i + 1}] ${STEPS[i].t}`);
+}
+
+/* ---- 미션 플로우 히어로 (행동 중심) ---- */
+function renderFlow() {
+  // 스텝퍼
+  $("#flowSteps").innerHTML = STEPS.map((s, i) => {
+    const done = state.handoffDone || i < state.currentStep;
+    const st = state.handoffDone ? "done" : (i < state.currentStep ? "done" : i === state.currentStep ? "current" : "");
+    return `<div class="fstep ${st}"><span class="fdot">${done ? "✓" : i + 1}</span><span class="flab">${s.t}</span></div>`;
+  }).join('<span class="fline"></span>');
+
+  // 액션 카드
+  const btn = $("#flowBtn");
+  if (state.handoffDone) {
+    $("#flowStage").textContent = "미션 완료";
+    $("#flowTitle").textContent = "인계 완료 · 배송 성공";
+    $("#flowDesc").textContent = "장기가 병원에 안전하게 인계되었습니다. 새 미션을 시작할 수 있습니다.";
+    btn.textContent = "＋ 새 미션 시작";
+    btn.dataset.act = "restart";
+    btn.classList.add("restart");
+  } else {
+    const f = FLOW[state.currentStep], s = STEPS[state.currentStep];
+    $("#flowStage").textContent = `단계 ${state.currentStep + 1} / ${STEPS.length}`;
+    $("#flowTitle").textContent = s.t;
+    $("#flowDesc").textContent = s.d;
+    btn.textContent = f.btn + " →";
+    btn.dataset.act = "advance";
+    btn.classList.remove("restart");
+  }
+}
+
+// 플로우 버튼 — 다음 행동 실행
+$("#flowBtn").addEventListener("click", () => {
+  if ($("#flowBtn").dataset.act === "restart") { restartMission(); return; }
+  const f = FLOW[state.currentStep];
+  if (f.next !== undefined) {
+    setStep(f.next);
+    pushAlert("미션 진행 — " + STEPS[state.currentStep].t, "info");
+    if (f.view) goView(f.view);
+  } else {
+    // 마지막 단계: 태그 인계 화면으로 이동해 스캔 진행
+    goView("handoff");
+  }
+});
+
+// 새 미션 시작 — 플로우 초기화
+function restartMission() {
+  state.currentStep = 0;
+  state.handoffDone = false;
+  state.distance = 6.4;
+  state.etaMin = 8;
+  state.routeProgress = 0;
+  resetHandoff(); // 인계 화면(RFID 시트) 초기화
+  addLog("새 미션 시작 — 이송 준비 완료");
+  pushAlert("새 미션 시작 — 이송 준비 완료", "ok");
+  renderAll();
+  goView("dashboard");
+}
+
+/* ---- 6. Bio-Capsule 렌더 ---- */
+function renderCapsule() {
+  const alert = state.hazard;
+
+  // 무결성 링 (원 둘레 ≈ 2πr = 402)
+  const circ = 402;
+  $("#ringNum").textContent = state.integrity + "%";
+  const arc = $("#ringArc");
+  arc.setAttribute("stroke-dashoffset", circ * (1 - state.integrity / 100));
+  arc.setAttribute("stroke", alert ? "#e5231b" : "#12925a");
+
+  // 상태 텍스트
+  $("#capLock").textContent = "LOCKED";                 // 생체 보안은 항상 잠금 유지
+  $("#capCool").textContent = alert ? "STRESSED" : "ACTIVE";
+  $("#capCool").classList.toggle("is-alert", alert);
+
+  // 배지
+  const badge = $("#capBadge");
+  badge.className = "badge " + (alert ? "alert" : "ok");
+  badge.innerHTML = `<span class="d"></span>${alert ? "AT RISK" : "SECURE"}`;
+
+  // 센서 리스트
+  const list = $("#sensorList");
+  list.innerHTML = "";
+  SENSORS.forEach((s) => {
+    const bad = alert; // 데모: 위험 상황이면 모든 센서 경고
+    const el = document.createElement("div");
+    el.className = "sensor";
+    el.innerHTML = `
+      <div class="info">
+        <div class="n">${s.n}</div>
+        <div class="v">${bad ? s.alert : s.normal}</div>
+      </div>
+      <span class="badge ${bad ? "alert" : "ok"}"><span class="d"></span>${bad ? "ALERT" : "OK"}</span>`;
+    list.appendChild(el);
+  });
+
+  // 장기 전환 탭 렌더 — 실제 적재 대상 2~3종만
+  const tabs = $("#organTabs");
+  tabs.innerHTML = CAPSULE_ORGANS.map((k) =>
+    `<button data-organ="${k}" class="${k === state.organ ? "active" : ""}">
+       ${organIcon(k)} ${ORGAN_DATA[k].kr}
+     </button>`).join("");
+
+  // 캡슐 내부 장기 렌더 (본체 · 클립 · 외곽 하이라이트 동일 경로 사용)
+  const o = ORGAN_DATA[state.organ];
+  $("#organPath").setAttribute("d", o.path);
+  $("#organClipPath").setAttribute("d", o.path);
+  $("#organEdge").setAttribute("d", o.path);
+  $("#organLabel").textContent = `${o.kr} (${o.en})`;
+  $("#organDonor").textContent = o.donor;
+  $("#organIschemia").textContent = o.ischemia;
+  $("#organTemp").textContent = state.temp.toFixed(1);
+  // 심장만 박동 애니메이션, 그 외에는 정지
+  document.querySelector(".organ-body").classList.toggle("beat", !!o.beat);
+}
+
+// 장기 탭 아이콘 크기 (탭 안 SVG)
+const _organTabStyle = document.createElement("style");
+_organTabStyle.textContent = ".organ-tabs button svg{width:15px;height:15px;fill:currentColor;vertical-align:-2px;margin-right:3px;}";
+document.head.appendChild(_organTabStyle);
+
+// 장기 전환 탭 클릭
+$("#organTabs").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-organ]");
+  if (!btn) return;
+  setOrgan(btn.dataset.organ, true);
+});
+
+// 적재 장기 변경 공통 함수
+function setOrgan(key, log) {
+  if (!ORGAN_DATA[key]) return;
+  state.organ = key;
+  renderCapsule();
+  if (log) addLog("적재 장기 전환 → " + ORGAN_DATA[key].kr);
+}
+
+/* ---- 7. Handoff — 태그 스캔 인증 ---- */
+const AUTH_TAG = "ORION-0427";  // 등록된 정품 캡슐 태그
+let scanning = false;
+
+$("#btnScan").addEventListener("click", () => runScan());
+$("#btnCancelScan").addEventListener("click", resetHandoff);
+
+// RFID 태그 인식 시뮬레이션 → 인계 완료 처리
+function runScan() {
+  if (scanning) return;
+  scanning = true;
+  const btn = $("#btnScan");
+  const status = $("#scanStatus");
+  const result = $("#authResult");
+  const receipt = $("#receipt");
+  const rfid = $("#rfidStatus");
+
+  btn.classList.add("scanning");
+  status.textContent = "📡 RFID 태그 인식 중...";
+  result.textContent = ""; result.className = "handoff-result";
+  receipt.classList.remove("show");
+  rfid.className = "v pend";
+  rfid.innerHTML = '<span class="dot"></span>인식 중...';
+
+  // 약 1.4초 후 인식 완료
+  setTimeout(() => {
+    btn.classList.remove("scanning");
+    scanning = false;
+
+    rfid.className = "v done";
+    rfid.innerHTML = '<span class="dot"></span>인식 완료 · ' + AUTH_TAG;
+    $("#hoBadge").className = "ho-badge done";
+    $("#hoBadge").innerHTML = '<span class="d"></span>인증 완료';
+    status.textContent = "";
+    addLog("RFID 태그 인식 성공 (" + AUTH_TAG + ")");
+    openTagModal();   // '태그 인식 완료' 상세 화면 표시
+  }, 1400);
+}
+
+/* ---- 태그 인식 완료 상세 모달 + 인계 시작 ---- */
+let tmRemainSec = 21 * 3600 + 33 * 60 + 50; // 잔여 보존 가능 시간 시작값 (21:33:50)
+let tmTimer = null;
+
+function fmtHMS(s) {
+  s = Math.max(0, s | 0);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+  const p = (n) => (n < 10 ? "0" : "") + n;
+  return p(h) + ":" + p(m) + ":" + p(ss);
+}
+function openTagModal() {
+  $("#tmRemain").textContent = fmtHMS(tmRemainSec);
+  $("#tagModal").classList.add("show");
+  clearInterval(tmTimer);
+  tmTimer = setInterval(() => {
+    tmRemainSec = Math.max(0, tmRemainSec - 1);
+    $("#tmRemain").textContent = fmtHMS(tmRemainSec);
+  }, 1000);
+}
+function closeTagModal() {
+  $("#tagModal").classList.remove("show");
+  clearInterval(tmTimer);
+}
+
+// '이전 화면' — 상세 닫고 인계 시트로
+$("#btnTagBack").addEventListener("click", closeTagModal);
+
+// '인계 시작' — 실제 인수인계 확정
+$("#btnHandoffStart").addEventListener("click", () => {
+  closeTagModal();
+  const badge = $("#hoBadge");
+  badge.className = "ho-badge done";
+  badge.innerHTML = '<span class="d"></span>인계 완료';
+  const result = $("#authResult");
+  result.className = "handoff-result ok";
+  result.textContent = "✔ 인계 완료 — 인수인계가 확정되었습니다.";
+  $("#receiptTime").textContent = "TIME     : " + new Date().toLocaleString();
+  $("#receipt").classList.add("show");
+  setStep(STEPS.length - 1);
+  state.handoffDone = true;
+  renderFlow();
+  renderDashboard();
+  addLog("인계 시작 · 커스터디 이전 완료 (" + AUTH_TAG + ")");
+  pushAlert("병원 도착 · 인계 완료 — 배송 성공", "ok");
+  showToast("인계가 완료되었습니다");
+});
+
+// 인계 상태 초기화 (취소 / 새 미션)
+function resetHandoff() {
+  const rfid = $("#rfidStatus");
+  if (rfid) { rfid.className = "v pend"; rfid.innerHTML = '<span class="dot"></span>인식 대기'; }
+  const badge = $("#hoBadge");
+  if (badge) { badge.className = "ho-badge"; badge.innerHTML = '<span class="d"></span>인계 대기'; }
+  const res = $("#authResult"); if (res) { res.textContent = ""; res.className = "handoff-result"; }
+  const st = $("#scanStatus"); if (st) st.textContent = "";
+  const rc = $("#receipt"); if (rc) rc.classList.remove("show");
+}
+
+/* ---- 7b. Transports · 운송 목록 ---- */
+let txFilter = "all";
+
+function renderTransports() {
+  const grid = $("#txGrid");
+  const rows = TRANSPORTS.filter((t) => txFilter === "all" || t.status === txFilter);
+
+  grid.innerHTML = rows.map((t) => {
+    const o = ORGAN_DATA[t.organ];
+    const live = t.level === "warning" ? "LIVE · WARNING"
+               : t.level === "critical" ? "LIVE · CRITICAL"
+               : t.level === "normal" ? "LIVE" : "인계 대기";
+    const timerBlock = t.status === "active"
+      ? `<div class="tx-timerwrap">
+           <span class="tx-timer" data-timer="${t.id}">${fmtMMSS(t.safe)}</span>
+           <span class="tx-timerlabel">안전시간 남음</span>
+         </div>`
+      : `<div class="tx-timerwrap"><span class="tx-timer alt">${t.arrive}</span></div>`;
+    const sel = t.id === state.selectedTx ? " sel" : "";
+    return `
+      <div class="tx-card ${t.level}${sel}" data-organ="${t.organ}" data-id="${t.id}">
+        <div class="tx-top">
+          <span class="tx-cap"><span class="tx-dot-ic">${organIcon(t.organ)}</span>${o.kr}<span class="tx-code">#${t.id}</span></span>
+          <span class="tx-live ${t.level}"><span class="d"></span>${live}</span>
+        </div>
+        ${timerBlock}
+        <div class="tx-bar"><i style="width:${t.pct}%"></i></div>
+        <div class="tx-foot">
+          <span class="tx-route">📍 <strong>${t.from}</strong><span class="arrow">→</span><strong>${t.to}</strong></span>
+          <span class="tx-arrive">${t.status === "active" ? t.arrive : ""}</span>
+        </div>
+      </div>`;
+  }).join("");
+
+  // 진행 중(active) 건수 카운트
+  const active = TRANSPORTS.filter((t) => t.status === "active").length;
+  $("#txCount").textContent = active + "건 운송 중";
+}
+
+// 운송 목록 필터 탭
+$("#txTabs").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-filter]");
+  if (!btn) return;
+  txFilter = btn.dataset.filter;
+  $$("#txTabs button").forEach((b) => b.classList.toggle("active", b === btn));
+  renderTransports();
+});
+
+// 운송 선택 → 지도에서 해당 드론 위치 추적 (공통 함수)
+function selectTransport(id) {
+  const t = TRANSPORTS.find((x) => x.id === id);
+  if (!t) return;
+  state.selectedTx = id;
+  setOrgan(t.organ, false);            // 캡슐 뷰어에도 해당 장기 반영
+  addLog("운송 #" + id + " 위치 추적 — " + ORGAN_DATA[t.organ].kr);
+  renderTransports();                  // 선택 카드 강조 갱신
+  renderMap();                         // 지도 드론 마커 · 텔레메트리 갱신
+}
+
+// 카드 클릭 → Dashboard로 이동해 해당 드론 위치 확인
+$("#txGrid").addEventListener("click", (e) => {
+  const card = e.target.closest(".tx-card");
+  if (!card) return;
+  selectTransport(card.dataset.id);
+  goView("dashboard");
+  // Dashboard의 지도로 부드럽게 스크롤
+  document.querySelector("#view-dashboard .map-frame")
+    .scrollIntoView({ behavior: "smooth", block: "center" });
+});
+
+// 지도 위 드론 마커 직접 클릭 → 해당 운송 선택
+$("#droneMarkers").addEventListener("click", (e) => {
+  const g = e.target.closest(".drone");
+  if (!g) return;
+  selectTransport(g.dataset.id);
+});
+
+// 안전시간 카운트다운 — 1초마다 감소하며 타이머 텍스트만 갱신
+function tickTransports() {
+  TRANSPORTS.forEach((t) => {
+    if (t.status !== "active" || t.safe <= 0) return;
+    t.safe = Math.max(0, t.safe - 1);
+    const el = document.querySelector(`.tx-timer[data-timer="${t.id}"]`);
+    if (el) el.textContent = fmtMMSS(t.safe);
+  });
+}
+
+// "태그 스캔" 배너 → 태그 인증(Handoff) 화면으로 이동
+$("#scanBanner").addEventListener("click", () => goView("handoff"));
+
+/* ---- 8. 시뮬레이션 컨트롤 ---- */
+$("#btnHazard").addEventListener("click", triggerHazard);
+$("#btnReset").addEventListener("click", resetSystem);
+
+// 위험 상황: 온도 이상 + 관련 지표 악화
+function triggerHazard() {
+  if (state.hazard) return;
+  state.hazard = true;
+  state.temp = 11.4;
+  state.latency = 180;
+  state.integrity = 74;
+  document.body.classList.add("alert");
+  $("#sysStatus").textContent = "TEMP CRITICAL";
+  addLog("⚠ 위험 상황 시뮬레이션 — 캡슐 온도 임계치 초과", true);
+  pushAlert("캡슐 온도 임계치 초과 (11.4°C) — 냉각 프로토콜 확인 필요", "crit");
+  pushAlert("무결성 저하 감지 — 74%로 하락", "crit");
+  renderAll();
+}
+
+// 시스템 초기화: 정상 상태로 복구
+function resetSystem() {
+  state.hazard = false;
+  state.temp = 4.0;
+  state.battery = 78;
+  state.latency = 42;
+  state.integrity = 99;
+  state.lowBattNotified = false;
+  document.body.classList.remove("alert");
+  $("#sysStatus").textContent = "SYSTEM NOMINAL";
+  state.history = [];
+  addLog("시스템 초기화 — 전 항목 정상 복구 완료");
+  pushAlert("시스템 초기화 완료 — 전 항목 정상 복구", "ok");
+  renderAll();
+}
+
+// "모두 읽음 처리" — 알림 비우기
+$("#btnClearAlerts").addEventListener("click", () => {
+  state.alerts = [];
+  renderAlerts();
+});
+
+/* ---- 9. 실시간 틱 (더미 텔레메트리 갱신) ---- */
+function tick() {
+  // 온도: 위험이면 목표 11.4 근처, 정상이면 4.0 근처로 소폭 흔들림
+  const targetTemp = state.hazard ? 11.4 : 4.0;
+  state.temp += (targetTemp - state.temp) * 0.15 + (Math.random() - 0.5) * 0.25;
+
+  // 지연시간 소폭 변동
+  const targetLat = state.hazard ? 180 : 42;
+  state.latency += (targetLat - state.latency) * 0.2 + (Math.random() - 0.5) * 8;
+  state.latency = Math.max(20, state.latency);
+
+  // 배터리 서서히 감소, 거리/ETA/경로진행률 갱신 (순항 표현)
+  state.battery = Math.max(0, state.battery - 0.05);
+  if (state.currentStep >= 3) {
+    state.distance = Math.max(0, state.distance - 0.03);
+    state.etaMin  = Math.max(0, state.etaMin - 0.05);
+    state.routeProgress = Math.min(1, 1 - state.distance / ROUTE_TOTAL);
+  }
+
+  // 저배터리 알림 (30% 이하, 1회만)
+  if (state.battery <= 30 && !state.lowBattNotified) {
+    state.lowBattNotified = true;
+    pushAlert("배터리 30% 이하 — 예비 착륙 지점 확보 권고", "crit");
+  }
+
+  // 그래프 히스토리 축적 (최근 40개 유지)
+  state.history.push(state.temp);
+  if (state.history.length > 40) state.history.shift();
+
+  renderDashboard();
+  renderCapsule();
+  renderMap();
+  tickTransports();
+}
+
+/* ---- 10. 초기 렌더 & 시작 ---- */
+function renderAll() {
+  renderDashboard();
+  renderFlow();
+  renderTimeline();
+  renderCapsule();
+  renderMap();
+  renderAlerts();
+  renderTransports();
+  renderMyPage();
+}
+
+// 초기 그래프를 위한 시드 값
+for (let i = 0; i < 20; i++) state.history.push(4.0 + (Math.random() - 0.5) * 0.3);
+
+initMap();  // 맵 격자 · 경로 길이 초기화
+renderAll();
+addLog("관제 세션 시작 — ORION-DX7 텔레메트리 링크 확립");
+pushAlert("관제 세션 시작 — 텔레메트리 링크 확립", "info");
+setInterval(tick, 1000); // 1초마다 갱신
+
+/* ============================================================
+   진입 흐름: 스플래시 → 의료인 로그인 → 앱 + 인사
+   ============================================================ */
+// 스플래시/로그인 로고를 브랜드 엠블럼 이미지로 공유 (base64 중복 방지)
+(function shareLogo() {
+  const src = document.querySelector(".brand .emblem")?.getAttribute("src");
+  if (src) document.querySelectorAll(".js-logo").forEach((i) => i.setAttribute("src", src));
+})();
+
+// 스플래시 표시 후 로그인 화면으로
+setTimeout(() => { $("#splash").classList.add("hide"); }, 1700);
+
+// 인사 토스트
+function showToast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.classList.remove("show"), 3200);
+}
+
+// 로그인 처리 (데모 — 입력값과 무관하게 인증 통과)
+function doLogin() {
+  $("#login").classList.add("hide");
+  $("#sideUser").classList.add("show");
+  showToast("안녕하세요, 의료진님");
+  addLog("의료인 인증 로그인 — 의료진");
+}
+$("#loginBtn").addEventListener("click", doLogin);
+$("#loginPw").addEventListener("keydown", (e) => { if (e.key === "Enter") doLogin(); });
+
+/* ---- 11. 마이페이지 ---- */
+// 담당 운송(운송 중) 건수 표시
+function renderMyPage() {
+  const active = TRANSPORTS.filter((t) => t.status === "active").length;
+  const el = $("#myActive");
+  if (el) el.innerHTML = active + '<span class="unit">건</span>';
+}
+
+// 사이드바 프로필 클릭 → 마이페이지
+$("#sideUser").addEventListener("click", () => { renderMyPage(); goView("mypage"); });
+
+// 환경 설정 토글
+document.querySelectorAll(".toggle[data-setting]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const on = btn.classList.toggle("on");
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    showToast(`${btn.dataset.setting} ${on ? "켜짐" : "꺼짐"}`);
+  });
+});
+
+// 로그아웃 → 로그인 화면으로 복귀
+function doLogout() {
+  $("#sideUser").classList.remove("show");
+  $("#login").classList.remove("hide");
+  const pw = $("#loginPw"); if (pw) pw.value = "";
+  goView("transports"); // 다음 로그인 시 기본 화면으로 초기화
+  addLog("로그아웃 — 세션 종료");
+}
+$("#btnLogout").addEventListener("click", doLogout);
+$("#btnLogout2").addEventListener("click", doLogout);
+</script>
+</body>
+</html>
